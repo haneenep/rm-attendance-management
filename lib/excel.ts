@@ -10,7 +10,15 @@ export function exportExcel(c: Imp, F: Filters) {
   const rows: (string | number)[][] = [
     [`${SITE} — Monthly Employee Time Card`],
     [`Source: ${c.name} | Month: ${months} | Year: ${years}${F.d === 'all' ? '' : ` | Department: ${F.d}`}`],
-    ['Employee ID', 'Employee Name', 'Department', ...dates.map(d => `DATE ${dlabel(d)}`)],
+    [
+      'Employee ID',
+      'Employee Name',
+      'Department',
+      ...dates.flatMap(d => {
+        const span = off.has(d) ? 1 : 5;
+        return [`DATE ${dlabel(d)}`, ...Array<string>(span - 1).fill('')];
+      }),
+    ],
     ['', '', '', ...dates.flatMap(d => off.has(d) ? ['Weekly Off'] : ['Clock In', 'Clock Out', 'Total Hours', 'Status', 'Reason'])],
     ...emps.map(e => [
       e.id,

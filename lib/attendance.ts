@@ -35,6 +35,17 @@ export function parseDate(s: string): string | null {
 }
 const WD = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const dow = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay();
+const nextDate = (date: string) => {
+  const dt = new Date(`${date}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + 1);
+  return dt.toISOString().slice(0, 10);
+};
+
+function dateRange(first: string, last: string) {
+  const dates: string[] = [];
+  for (let date = first; date <= last; date = nextDate(date)) dates.push(date);
+  return dates;
+}
 // Reads the Date column and cross-checks it against the Weekday column, so a DD/MM vs MM/DD mix-up can't silently shift attendance to the wrong day.
 export function resolveDate(raw: string, weekday?: string): { date: string | null; note?: string } {
   const primary = parseDate(raw), sl = clean(raw).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
@@ -91,7 +102,10 @@ export function processRows(rows: Record<string, string>[], name: string): Imp {
 }
 
 export function buildView(imp: Imp, f: Filters) {
-  const dates = imp.dates.filter(d => (f.m === 'all' || +d.slice(5, 7) === +f.m) && (f.y === 'all' || d.slice(0, 4) === f.y));
+  // Attendance exports can omit days where nobody has a row. Build the full
+  // calendar span so the report/export never jumps from one date to another.
+  const calendar = imp.dates.length ? dateRange(imp.dates[0], imp.dates[imp.dates.length - 1]) : [];
+  const dates = calendar.filter(d => (f.m === 'all' || +d.slice(5, 7) === +f.m) && (f.y === 'all' || d.slice(0, 4) === f.y));
   const q = f.q.toLowerCase();
   const emps = imp.emps.filter(e => (f.d === 'all' || e.dept === f.d) && (!q || e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name));
   const map: Record<string, Rec> = {}; imp.recs.forEach(r => (map[r.id + '|' + r.date] = r));

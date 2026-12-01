@@ -107,9 +107,9 @@ function Report({ cur, f, setF, go }: { cur: Imp | null; f: Filters; setF: (f: F
       <label>Search name or ID<input type="text" value={f.q} placeholder="Search…" onChange={e => setF({ ...f, q: e.target.value })} /></label></div>
       {!emps.length || !dates.length ? <p style={{ color: 'var(--mu)' }}>No data for the selected filters.</p> : <>
         <div className="wrap"><table className="tc"><thead>
-          <tr><th className="nm">EMPLOYEE ID — NAME</th>{dates.map(d => <th key={d} colSpan={off.has(d) ? 1 : 5}>DATE {dlabel(d)}</th>)}</tr>
-          <tr><th className="nm" />{dates.map(d => off.has(d) ? <th key={d}>Weekly Off</th> : <FragHead key={d} />)}</tr></thead>
-          <tbody>{emps.map(e => <tr key={e.id}><td className="nm" title={`${e.id} · ${e.dept}`}>{e.id} — {e.name}</td>
+          <tr><th className="emp-id">EMPLOYEE ID</th><th className="emp-name">EMPLOYEE NAME</th><th className="emp-dept">DEPARTMENT</th>{dates.map(d => <th key={d} colSpan={off.has(d) ? 1 : 5}>DATE {dlabel(d)}</th>)}</tr>
+          <tr><th className="emp-id" /><th className="emp-name" /><th className="emp-dept" />{dates.map(d => off.has(d) ? <th key={d}>Weekly Off</th> : <FragHead key={d} />)}</tr></thead>
+          <tbody>{emps.map(e => <tr key={e.id}><td className="emp-id" title={`${e.id} · ${e.dept}`}>{e.id}</td><td className="emp-name">{e.name}</td><td className="emp-dept">{e.dept}</td>
             {dates.map(d => { const r = map[e.id + '|' + d]; const c = r?.dup ? 'dup' : undefined; const t = r?.dup ? 'Duplicate flagged: ' + (r.dupInfo || []).join('; ') : undefined;
               if (off.has(d)) return <td key={d}>W</td>;
               const status = attendanceStatus(d, r);

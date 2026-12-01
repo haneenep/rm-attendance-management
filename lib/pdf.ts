@@ -27,11 +27,13 @@ export async function exportPdf(c: Imp, F: Filters) {
   });
   const GROUP = widths.reduce((a, b) => a + b, 0);
   const OFF = Math.ceil((Math.max(textW('Weekly Off', true, HEAD), textW('DATE 28 OCT', true, HEAD + 0.5)) + 2 * PAD + SAFE) * 2) / 2;
-  const NAME = Math.min(84, Math.max(48, Math.ceil(Math.max(...emps.map(e => textW(`${e.id} — ${e.name}`, false, BODY)), textW('EMPLOYEE ID — NAME', true, HEAD)) + 2 * PAD + SAFE)));
+  const EMP_ID = Math.min(38, Math.max(24, Math.ceil(Math.max(...emps.map(e => textW(e.id, false, BODY)), textW('EMPLOYEE ID', true, HEAD)) + 2 * PAD + SAFE)));
+  const EMP_NAME = Math.min(72, Math.max(48, Math.ceil(Math.max(...emps.map(e => textW(e.name, false, BODY)), textW('EMPLOYEE NAME', true, HEAD)) + 2 * PAD + SAFE)));
+  const EMP_DEPT = Math.min(60, Math.max(38, Math.ceil(Math.max(...emps.map(e => textW(e.dept, false, BODY)), textW('DEPARTMENT', true, HEAD)) + 2 * PAD + SAFE)));
   const gw = (d: string) => (off.has(d) ? OFF : GROUP);
 
   // --- split date groups across A3 pages ---
-  const avail = W - 2 * M - NAME, pages: string[][] = []; let cur: string[] = [], used = 0;
+  const avail = W - 2 * M - EMP_ID - EMP_NAME - EMP_DEPT, pages: string[][] = []; let cur: string[] = [], used = 0;
   dates.forEach(d => {
     if (cur.length && used + gw(d) > avail) { pages.push(cur); cur = []; used = 0; }
     cur.push(d); used += gw(d);
@@ -44,18 +46,18 @@ export async function exportPdf(c: Imp, F: Filters) {
   const TOP = 40;
 
   pages.forEach((pd, pi) => {
-    const cs: Record<number, object> = { 0: { cellWidth: NAME, halign: 'left' } };
-    let col = 1;
+    const cs: Record<number, object> = { 0: { cellWidth: EMP_ID, halign: 'left' }, 1: { cellWidth: EMP_NAME, halign: 'left' }, 2: { cellWidth: EMP_DEPT, halign: 'left' } };
+    let col = 3;
     pd.forEach(d => (off.has(d) ? [OFF] : widths).forEach(w => { cs[col++] = { cellWidth: w }; }));
     const dateLabel = (d: string) => `DATE ${dlabel(d)}\n${DAY[new Date(`${d}T00:00:00Z`).getUTCDay()]}`;
     if (pi > 0) doc.addPage();
     autoTable(doc, {
-      startY: TOP, margin: { left: M, right: M, top: TOP, bottom: 16 }, theme: 'grid', tableWidth: NAME + pd.reduce((s, d) => s + gw(d), 0), columnStyles: cs,
+      startY: TOP, margin: { left: M, right: M, top: TOP, bottom: 16 }, theme: 'grid', tableWidth: EMP_ID + EMP_NAME + EMP_DEPT + pd.reduce((s, d) => s + gw(d), 0), columnStyles: cs,
       head: [
-        [{ content: 'EMPLOYEE ID — NAME', rowSpan: 2, styles: { halign: 'left', valign: 'middle' } }, ...pd.map(d => ({ content: dateLabel(d), colSpan: off.has(d) ? 1 : 5 }))],
+        [{ content: 'EMPLOYEE ID', rowSpan: 2, styles: { halign: 'left', valign: 'middle' } }, { content: 'EMPLOYEE NAME', rowSpan: 2, styles: { halign: 'left', valign: 'middle' } }, { content: 'DEPARTMENT', rowSpan: 2, styles: { halign: 'left', valign: 'middle' } }, ...pd.map(d => ({ content: dateLabel(d), colSpan: off.has(d) ? 1 : 5 }))],
         pd.flatMap(d => (off.has(d) ? ['Weekly Off'] : HEADS)),
       ],
-      body: emps.map(e => [`${e.id} — ${e.name}`, ...pd.flatMap(d => {
+      body: emps.map(e => [e.id, e.name, e.dept, ...pd.flatMap(d => {
         if (off.has(d)) return ['W'];
         const cells = cellsFor(e, d);
         if (map[e.id + '|' + d]?.dup) cells[0] += ' *';
@@ -66,8 +68,8 @@ export async function exportPdf(c: Imp, F: Filters) {
       alternateRowStyles: { fillColor: [246, 248, 252] },
       didParseCell: h => {
         if (h.section === 'head' && h.row.index === 1) { h.cell.styles.fillColor = lb; h.cell.styles.textColor = navy; }
-        if (h.section === 'body' && h.column.index === 0) h.cell.styles.halign = 'left';
-        if (h.section === 'body' && h.column.index > 0) {
+        if (h.section === 'body' && h.column.index <= 2) h.cell.styles.halign = 'left';
+        if (h.section === 'body' && h.column.index > 2) {
           const t = String(h.cell.raw);
           if (t === 'A') { h.cell.styles.textColor = [179, 38, 30]; h.cell.styles.fontStyle = 'bold'; }
           if (t === 'W') h.cell.styles.textColor = [110, 118, 140];
