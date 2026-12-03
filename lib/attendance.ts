@@ -4,7 +4,6 @@ export type Rec = { id: string; date: string; in: number | null; out: number | n
 export type Stats = { total: number; valid: number; noIn: number; noOut: number; invalid: number; dup: number };
 export type Imp = { id: string; name: string; at: string; emps: Emp[]; recs: Rec[]; dates: string[]; stats: Stats; issues: string[]; sig: string };
 export type Filters = { m: string; y: string; d: string; q: string };
-export const SITE = 'RM Attendance Management';
 export const REQ = ['Employee ID', 'First Name', 'Department', 'Date', 'Weekday', 'Clock In', 'Clock Out', 'Total Hours'];
 export const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const clean = (s?: string) => (s || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();

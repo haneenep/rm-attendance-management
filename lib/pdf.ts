@@ -1,6 +1,22 @@
-import { Imp, Filters, SITE, buildView, dlabel, fmt, MON, attendanceStatus } from './attendance';
+import { Imp, Filters, buildView, dlabel, fmt, MON, attendanceStatus } from './attendance';
 
 const DAY = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+
+async function loadLogo() {
+  try {
+    const response = await fetch('/logo/NISM%20%26%20RM%20NEW%20ICON.png');
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
 
 // A3 landscape (420 x 297 mm). Column widths are measured from the real text so nothing is ever cut off ("Clo...", "St...").
 export async function exportPdf(c: Imp, F: Filters) {
@@ -8,6 +24,7 @@ export async function exportPdf(c: Imp, F: Filters) {
   if (!dates.length || !emps.length) return alert('Nothing to export for the current filters.');
   const { jsPDF } = await import('jspdf'); const autoTable = (await import('jspdf-autotable')).default;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3' });
+  const logo = await loadLogo();
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 10;
   const navy: [number, number, number] = [27, 51, 88], lb: [number, number, number] = [220, 230, 241];
   const BODY = 7.2, HEAD = 7, PAD = 1.4, SAFE = 1.2;
@@ -76,18 +93,18 @@ export async function exportPdf(c: Imp, F: Filters) {
         }
       },
       didDrawPage: () => {
-        doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(90); doc.text(SITE.toUpperCase(), M, 12);
-        doc.setFontSize(18); doc.setTextColor(...navy); doc.text('MONTHLY EMPLOYEE TIME CARD', M, 21);
+        if (logo) doc.addImage(logo, 'PNG', M, 4, 30, 16);
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(...navy); doc.text('MONTHLY EMPLOYEE TIME CARD', M + (logo ? 35 : 0), 14);
         doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(70);
-        doc.text(`Month: ${months}    Year: ${years}${dept ? '    Department: ' + dept : ''}    Generated: ${new Date().toLocaleDateString()}    Source: ${c.name}`, M, 28);
-        doc.text(`Dates ${dlabel(pd[0])} – ${dlabel(pd[pd.length - 1])} (${pi + 1}/${pages.length} column groups).  "-" = no attendance recorded.  P = Present, A = Absent, W = Weekly off.${hasDup ? '  * = duplicate rows flagged (first record kept).' : ''}`, M, 33.5);
+        doc.text(`Month: ${months}    Year: ${years}${dept ? '    Department: ' + dept : ''}    Generated: ${new Date().toLocaleDateString()}    Source: ${c.name}`, M, 25);
+        doc.text(`Dates ${dlabel(pd[0])} – ${dlabel(pd[pd.length - 1])} (${pi + 1}/${pages.length} column groups).  "-" = no attendance recorded.  P = Present, A = Absent, W = Weekly off.${hasDup ? '  * = duplicate rows flagged (first record kept).' : ''}`, M, 30.5);
       },
     });
   });
   const n = doc.getNumberOfPages();
   for (let i = 1; i <= n; i++) {
     doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90);
-    doc.text(SITE, M, H - 9); doc.text(`Page ${i} of ${n}`, W / 2, H - 9, { align: 'center' });
+    doc.text(`Page ${i} of ${n}`, W / 2, H - 9, { align: 'center' });
   }
   doc.save(`Monthly_Time_Card_${dates[0]}_${dates[dates.length - 1]}.pdf`);
 }

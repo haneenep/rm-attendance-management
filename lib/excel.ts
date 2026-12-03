@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { Imp, Filters, SITE, buildView, dlabel, fmt, MON, attendanceStatus } from './attendance';
+import { Imp, Filters, buildView, dlabel, fmt, MON, attendanceStatus } from './attendance';
 
 export function exportExcel(c: Imp, F: Filters) {
   const { dates, emps, map, off } = buildView(c, F);
@@ -8,7 +8,7 @@ export function exportExcel(c: Imp, F: Filters) {
   const months = [...new Set(dates.map(d => MON[+d.slice(5, 7) - 1]))].join(' / ');
   const years = [...new Set(dates.map(d => d.slice(0, 4)))].join(' / ');
   const rows: (string | number)[][] = [
-    [`${SITE} — Monthly Employee Time Card`],
+    ['Monthly Employee Time Card'],
     [`Source: ${c.name} | Month: ${months} | Year: ${years}${F.d === 'all' ? '' : ` | Department: ${F.d}`}`],
     [
       'Employee ID',

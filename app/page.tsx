@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState, DragEvent, Fragment } from 'react';
 import Papa from 'papaparse';
-import { Imp, Filters, SITE, REQ, MON, clean, fmt, dlabel, processRows, buildView, attendanceStatus } from '@/lib/attendance';
+import { Imp, Filters, REQ, MON, clean, fmt, dlabel, processRows, buildView, attendanceStatus } from '@/lib/attendance';
 import { exportPdf } from '@/lib/pdf';
 import { exportExcel } from '@/lib/excel';
 
@@ -27,7 +27,7 @@ export default function Page() {
   if (!ready) return null;
 
   return (<>
-    <header><h1>{SITE.toUpperCase()}</h1>
+    <header><img className="brand-logo" src="/logo/NISM%20%26%20RM%20NEW%20ICON.png" alt="NISM and RM" />
       <nav>{NAV.map(([k, t]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{t}</button>)}</nav></header>
     <main>
       {view === 'dash' && <Dashboard imports={imports} cur={cur} go={setView} />}
