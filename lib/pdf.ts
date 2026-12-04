@@ -1,10 +1,10 @@
-import { Imp, Filters, buildView, dlabel, fmt, MON, attendanceStatus } from './attendance';
+import { Imp, Filters, SITE, buildView, dlabel, fmt, MON, attendanceStatus } from './attendance';
 
 const DAY = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
-async function loadLogo() {
+export async function loadLogo(url: string) {
   try {
-    const response = await fetch('/logo/NISM%20%26%20RM%20NEW%20ICON.png');
+    const response = await fetch(url);
     if (!response.ok) return null;
     const blob = await response.blob();
     return await new Promise<string>((resolve, reject) => {
@@ -24,9 +24,10 @@ export async function exportPdf(c: Imp, F: Filters) {
   if (!dates.length || !emps.length) return alert('Nothing to export for the current filters.');
   const { jsPDF } = await import('jspdf'); const autoTable = (await import('jspdf-autotable')).default;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3' });
-  const logo = await loadLogo();
+  const lw = 30, logo = await loadLogo('/logo/NISM%20%26%20RM%20NEW%20ICON.png');
+  const dt = (e: (typeof emps)[number]) => e.dept;
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 10;
-  const navy: [number, number, number] = [27, 51, 88], lb: [number, number, number] = [220, 230, 241];
+  const navy: [number, number, number] = [25, 48, 138], lb: [number, number, number] = [229, 234, 253];
   const BODY = 7.2, HEAD = 7, PAD = 1.4, SAFE = 1.2;
 
   const HEADS = ['Clock In', 'Clock Out', 'Total Hours', 'Status', 'Reason'];
@@ -46,7 +47,7 @@ export async function exportPdf(c: Imp, F: Filters) {
   const OFF = Math.ceil((Math.max(textW('Weekly Off', true, HEAD), textW('DATE 28 OCT', true, HEAD + 0.5)) + 2 * PAD + SAFE) * 2) / 2;
   const EMP_ID = Math.min(38, Math.max(24, Math.ceil(Math.max(...emps.map(e => textW(e.id, false, BODY)), textW('EMPLOYEE ID', true, HEAD)) + 2 * PAD + SAFE)));
   const EMP_NAME = Math.min(72, Math.max(48, Math.ceil(Math.max(...emps.map(e => textW(e.name, false, BODY)), textW('EMPLOYEE NAME', true, HEAD)) + 2 * PAD + SAFE)));
-  const EMP_DEPT = Math.min(60, Math.max(38, Math.ceil(Math.max(...emps.map(e => textW(e.dept, false, BODY)), textW('DEPARTMENT', true, HEAD)) + 2 * PAD + SAFE)));
+  const EMP_DEPT = Math.min(60, Math.max(38, Math.ceil(Math.max(...emps.map(e => textW(dt(e), false, BODY)), textW('DEPARTMENT', true, HEAD)) + 2 * PAD + SAFE)));
   const gw = (d: string) => (off.has(d) ? OFF : GROUP);
 
   // --- split date groups across A3 pages ---
@@ -74,7 +75,7 @@ export async function exportPdf(c: Imp, F: Filters) {
         [{ content: 'EMPLOYEE ID', rowSpan: 2, styles: { halign: 'left', valign: 'middle' } }, { content: 'EMPLOYEE NAME', rowSpan: 2, styles: { halign: 'left', valign: 'middle' } }, { content: 'DEPARTMENT', rowSpan: 2, styles: { halign: 'left', valign: 'middle' } }, ...pd.map(d => ({ content: dateLabel(d), colSpan: off.has(d) ? 1 : 5 }))],
         pd.flatMap(d => (off.has(d) ? ['Weekly Off'] : HEADS)),
       ],
-      body: emps.map(e => [e.id, e.name, e.dept, ...pd.flatMap(d => {
+      body: emps.map(e => [e.id, e.name, dt(e), ...pd.flatMap(d => {
         if (off.has(d)) return ['W'];
         const cells = cellsFor(e, d);
         if (map[e.id + '|' + d]?.dup) cells[0] += ' *';
@@ -93,18 +94,21 @@ export async function exportPdf(c: Imp, F: Filters) {
         }
       },
       didDrawPage: () => {
-        if (logo) doc.addImage(logo, 'PNG', M, 4, 30, 16);
-        doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(...navy); doc.text('MONTHLY EMPLOYEE TIME CARD', M + (logo ? 35 : 0), 14);
+        if (logo) doc.addImage(logo, 'PNG', M, 4, lw, 16);
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(...navy); doc.text('MONTHLY EMPLOYEE TIME CARD', M + (logo ? lw + 5 : 0), 14);
         doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(70);
         doc.text(`Month: ${months}    Year: ${years}${dept ? '    Department: ' + dept : ''}    Generated: ${new Date().toLocaleDateString()}    Source: ${c.name}`, M, 25);
         doc.text(`Dates ${dlabel(pd[0])} – ${dlabel(pd[pd.length - 1])} (${pi + 1}/${pages.length} column groups).  "-" = no attendance recorded.  P = Present, A = Absent, W = Weekly off.${hasDup ? '  * = duplicate rows flagged (first record kept).' : ''}`, M, 30.5);
+        doc.setDrawColor(255, 0, 0); doc.setLineWidth(0.9); doc.line(M, 33.2, W - M, 33.2);
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...navy); doc.text(SITE, W - M, 14, { align: 'right' });
       },
     });
   });
   const n = doc.getNumberOfPages();
   for (let i = 1; i <= n; i++) {
     doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90);
-    doc.text(`Page ${i} of ${n}`, W / 2, H - 9, { align: 'center' });
+    doc.setFillColor(25, 48, 138); doc.rect(0, H - 3, W * 0.66, 3, 'F'); doc.setFillColor(255, 0, 0); doc.rect(W * 0.66, H - 3, W * 0.34, 3, 'F');
+    doc.text(SITE, M, H - 9); doc.text(`Page ${i} of ${n}`, W / 2, H - 9, { align: 'center' });
   }
   doc.save(`Monthly_Time_Card_${dates[0]}_${dates[dates.length - 1]}.pdf`);
 }

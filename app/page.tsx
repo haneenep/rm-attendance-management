@@ -1,9 +1,11 @@
 'use client';
 import { useEffect, useState, DragEvent, Fragment } from 'react';
 import Papa from 'papaparse';
-import { Imp, Filters, REQ, MON, clean, fmt, dlabel, processRows, buildView, attendanceStatus } from '@/lib/attendance';
+import { Imp, Filters, SITE, REQ, MON, clean, fmt, dlabel, processRows, buildView, attendanceStatus } from '@/lib/attendance';
 import { exportPdf } from '@/lib/pdf';
 import { exportExcel } from '@/lib/excel';
+import { SUMMARY_HEAD, summaryData, exportSummaryPdf, exportSummaryExcel } from '@/lib/summary';
+import { hm } from '@/lib/attendance';
 
 type View = 'dash' | 'import' | 'report' | 'emps' | 'hist';
 const NAV: [View, string][] = [['dash', 'Dashboard'], ['import', 'Import CSV'], ['report', 'Time Card'], ['emps', 'Employees'], ['hist', 'History']];
@@ -27,7 +29,7 @@ export default function Page() {
   if (!ready) return null;
 
   return (<>
-    <header><img className="brand-logo" src="/logo/NISM%20%26%20RM%20NEW%20ICON.png" alt="NISM and RM" />
+    <header><span className="logo-chip"><img className="brand-logo" src="/logo/NISM%20%26%20RM%20NEW%20ICON.png" alt="NISM and RM" /></span><h1>{SITE}</h1>
       <nav>{NAV.map(([k, t]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{t}</button>)}</nav></header>
     <main>
       {view === 'dash' && <Dashboard imports={imports} cur={cur} go={setView} />}
@@ -54,7 +56,7 @@ function Dashboard({ imports, cur, go }: { imports: Imp[]; cur: Imp | null; go: 
   const period = cur?.dates.length ? `${dlabel(cur.dates[0])} – ${dlabel(cur.dates[cur.dates.length - 1])} ${cur.dates[cur.dates.length - 1].slice(0, 4)}` : '—';
   const cards: [string, string | number][] = [['Total Employees', ids.size], ['Attendance Records', cur?.recs.length ?? 0], ['Employees Present', present], ['Missing Attendance', missing], ['Selected Period', period]];
   return <>
-    <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}><h2 style={{ margin: 0 }}>Dashboard</h2><button className="btn" onClick={() => go('import')}>Import Attendance CSV</button></div>
+    <section className="hero"><div className="hero-l"><h2>Attendance at a glance</h2><p>{cur ? `Showing ${cur.name}, ${period}` : 'Import a CSV to build your first monthly time card.'}</p><button className="btn light" onClick={() => go('import')}>Import Attendance CSV</button></div><div className="hero-r"><b>{ids.size}</b><span>employees tracked across {imports.length} upload{imports.length === 1 ? '' : 's'}</span></div></section>
     <div className="cards">{cards.map(([a, b]) => <div className="card" key={a}><b style={a === 'Selected Period' ? { fontSize: 15, padding: '6px 0' } : {}}>{b}</b><span>{a}</span></div>)}</div>
     <div className="panel"><h2>Recent uploads</h2><UploadTable list={imports.slice(0, 5)} /></div></>;
 }
@@ -109,24 +111,30 @@ function Report({ cur, f, setF, go }: { cur: Imp | null; f: Filters; setF: (f: F
         <div className="wrap"><table className="tc"><thead>
           <tr><th className="emp-id">EMPLOYEE ID</th><th className="emp-name">EMPLOYEE NAME</th><th className="emp-dept">DEPARTMENT</th>{dates.map(d => <th key={d} colSpan={off.has(d) ? 1 : 5}>DATE {dlabel(d)}</th>)}</tr>
           <tr><th className="emp-id" /><th className="emp-name" /><th className="emp-dept" />{dates.map(d => off.has(d) ? <th key={d}>Weekly Off</th> : <FragHead key={d} />)}</tr></thead>
-          <tbody>{emps.map(e => <tr key={e.id}><td className="emp-id" title={`${e.id} · ${e.dept}`}>{e.id}</td><td className="emp-name">{e.name}</td><td className="emp-dept">{e.dept}</td>
+          <tbody>{emps.map(e => <tr key={e.id}><td className="emp-id" title={e.dept}>{e.id}</td><td className="emp-name">{e.name}</td><td className="emp-dept">{e.dept}</td>
             {dates.map(d => { const r = map[e.id + '|' + d]; const c = r?.dup ? 'dup' : undefined; const t = r?.dup ? 'Duplicate flagged: ' + (r.dupInfo || []).join('; ') : undefined;
-              if (off.has(d)) return <td key={d}>W</td>;
+              if (off.has(d)) return <td key={d} className="st st-W">W</td>;
               const status = attendanceStatus(d, r);
-              return <Fragment key={d}><TdGroup v={[fmt(r?.in ?? null), fmt(r?.out ?? null), fmt(r?.tot ?? null)]} c={c} t={t} /><td>{status.code}</td><td>{status.reason || '—'}</td></Fragment>; })}</tr>)}</tbody></table></div>
+              return <Fragment key={d}><TdGroup v={[fmt(r?.in ?? null), fmt(r?.out ?? null), fmt(r?.tot ?? null)]} c={c} t={t} /><td className={'st st-' + status.code}>{status.code}</td><td>{status.reason || '—'}</td></Fragment>; })}</tr>)}</tbody></table></div>
         <p style={{ fontSize: 12, color: 'var(--mu)' }}>{emps.length} employees × {dates.length} dates. "-" = no attendance recorded (not zero hours). Orange outline = duplicate flagged.</p></>}
     </div></>;
 }
 const FragHead = () => <><th>Clock In</th><th>Clock Out</th><th>Total Hours</th><th>Status</th><th>Reason</th></>;
 const TdGroup = ({ v, c, t }: { v: string[]; c?: string; t?: string }) => <>{v.map((x, i) => <td key={i} className={c} title={t}>{x || '-'}</td>)}</>;
 
-function Employees({ imports, cur }: { imports: Imp[]; cur: Imp | null }) {
-  const m: Record<string, { id: string; name: string; dept: string; n: number; min: number }> = {};
-  imports.forEach(i => i.emps.forEach(e => (m[e.id] ??= { ...e, n: 0, min: 0 })));
-  cur?.recs.forEach(r => { if (m[r.id] && (r.in != null || r.out != null || r.tot != null)) { m[r.id].n++; m[r.id].min += r.tot || 0; } });
-  const l = Object.values(m).sort((a, b) => a.name.localeCompare(b.name));
-  return <div className="panel"><h2>Employees <span style={{ fontWeight: 400, color: 'var(--mu)' }}>(totals for the open report)</span></h2><div style={{ overflow: 'auto' }}><table className="l"><thead><tr><th>Employee ID</th><th>Name</th><th>Department</th><th>Attendance Records</th><th>Total Working Hours</th></tr></thead>
-    <tbody>{l.map(e => <tr key={e.id}><td>{e.id}</td><td>{e.name}</td><td>{e.dept}</td><td>{e.n}</td><td>{Math.floor(e.min / 60)}:{String(e.min % 60).padStart(2, '0')}</td></tr>)}</tbody></table></div></div>;
+function Employees({ cur }: { imports: Imp[]; cur: Imp | null }) {
+  if (!cur) return <div className="panel"><h2>Employees</h2><p style={{ color: 'var(--mu)' }}>Import a CSV to see the attendance summary.</p></div>;
+  const { rows, tot, period, cells, totalRow } = summaryData(cur);
+  return <div className="panel">
+    <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+      <div><h2 style={{ margin: 0 }}>Employees: attendance summary</h2><p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--mu)' }}>{cur.name}, {period}</p></div>
+      <div className="row" style={{ margin: 0, gap: 8 }}><button className="btn sec" onClick={() => exportSummaryExcel(cur)}>Export Excel</button><button className="btn" onClick={() => exportSummaryPdf(cur)}>Export Summary PDF</button></div></div>
+    <div className="stats"><div><b>{rows.length}</b>Employees</div><div className="ex"><b>{hm(tot.excess)}</b>Total excess hours</div><div className="sh"><b>{hm(tot.shortage)}</b>Total shortage hours</div></div>
+    <div style={{ overflow: 'auto' }}><table className="l"><thead><tr>{SUMMARY_HEAD.map(h => <th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{rows.map(r => <tr key={r.id}>{cells(r).map((v, k) => <td key={k} className={k === 5 && r.excess ? 'ex' : k === 6 && r.shortage ? 'sh' : k === 7 && r.incomplete ? 'sh' : k >= 5 ? 'zero' : undefined}>{v}</td>)}</tr>)}</tbody>
+      <tfoot><tr>{totalRow.map((v, k) => <td key={k} style={{ fontWeight: 700, background: 'var(--lb)' }}>{v}</td>)}</tr></tfoot></table></div>
+    <p style={{ fontSize: 12, color: 'var(--mu)' }}>Totals cover every date in this time card. Standard day 10:00 (Thursday 5:00). Full credit needs 9:57 (Thursday 4:57). Shortage = minimum minus worked time; excess = worked time above the standard. Weekly-off Fridays are not measured. Days with a missing clock-in or clock-out have no total hours and are listed under Incomplete Punches. Values are H:MM.</p>
+  </div>;
 }
 
 function History({ imports, open, del }: { imports: Imp[]; open: (id: string) => void; del: (id: string) => void }) {

@@ -4,6 +4,7 @@ export type Rec = { id: string; date: string; in: number | null; out: number | n
 export type Stats = { total: number; valid: number; noIn: number; noOut: number; invalid: number; dup: number };
 export type Imp = { id: string; name: string; at: string; emps: Emp[]; recs: Rec[]; dates: string[]; stats: Stats; issues: string[]; sig: string };
 export type Filters = { m: string; y: string; d: string; q: string };
+export const SITE = 'Attendance Management';
 export const REQ = ['Employee ID', 'First Name', 'Department', 'Date', 'Weekday', 'Clock In', 'Clock Out', 'Total Hours'];
 export const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const clean = (s?: string) => (s || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
@@ -112,4 +113,27 @@ export function buildView(imp: Imp, f: Filters) {
   const punched = new Set(imp.recs.filter(r => r.in != null || r.out != null || r.tot != null).map(r => r.date));
   const off = new Set(dates.filter(d => isWeeklyOff(d) && !punched.has(d)));
   return { dates, emps, map, off };
+}
+
+// ---- Working-hours balance (all values in minutes) ----
+// Sun-Wed and Sat: standard 10:00, full credit from 9:57. Thursday: standard 5:00, full credit from 4:57. Friday is the weekly off and is not measured.
+export const hm = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+export function hourBalance(date: string, tot: number | null) {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  if (tot == null || day === 5) return null;
+  const std = day === 4 ? 300 : 600, min = std - 3;
+  return { excess: Math.max(0, tot - std), shortage: Math.max(0, min - tot) };
+}
+export type Summary = { days: number; work: number; excess: number; shortage: number; incomplete: number };
+export function monthlySummary(imp: Imp, m: string, y: string) {
+  const out: Record<string, Summary> = {};
+  imp.recs.forEach(r => {
+    if ((m !== 'all' && +r.date.slice(5, 7) !== +m) || (y !== 'all' && r.date.slice(0, 4) !== y)) return;
+    const s = (out[r.id] ??= { days: 0, work: 0, excess: 0, shortage: 0, incomplete: 0 });
+    if (r.tot == null) { if (r.in != null || r.out != null) s.incomplete++; return; }
+    s.days++; s.work += r.tot;
+    const b = hourBalance(r.date, r.tot);
+    if (b) { s.excess += b.excess; s.shortage += b.shortage; }
+  });
+  return out;
 }
