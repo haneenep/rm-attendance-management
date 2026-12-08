@@ -3,7 +3,7 @@ import { Imp, SITE, hm, dlabel, monthlySummary } from './attendance';
 import { loadLogo } from './pdf';
 
 // Employees tab data: totals over the whole open time card (every date in the import), same rules as the time card.
-export const SUMMARY_HEAD = ['Employee ID', 'Employee Name', 'Department', 'Days Worked', 'Total Working Hours', 'Total Excess Hours', 'Total Shortage Hours', 'Net Hours (Shortage - Excess)'];
+export const SUMMARY_HEAD = ['Employee ID', 'Employee Name', 'Department', 'Days Worked', 'Total Working Hours', 'Total Excess Hours', 'Total Shortage Hours', 'Net Hours (Excess - Shortage)'];
 export function summaryData(c: Imp) {
   const sm = monthlySummary(c, 'all', 'all'), zero = { days: 0, work: 0, excess: 0, shortage: 0 };
   const rows = [...c.emps].sort((a, b) => a.name.localeCompare(b.name)).map(e => ({ ...e, ...(sm[e.id] ?? zero) }));
@@ -11,7 +11,7 @@ export function summaryData(c: Imp) {
   const a = c.dates[0], b = c.dates[c.dates.length - 1];
   const period = a ? `${dlabel(a)} ${a.slice(0, 4)} – ${dlabel(b)} ${b.slice(0, 4)}` : '—';
   const netHours = (shortage: number, excess: number) => {
-    const net = shortage - excess;
+    const net = excess - shortage;
     return `${net < 0 ? '-' : ''}${hm(Math.abs(net))}`;
   };
   const cells = (r: (typeof rows)[number]) => [r.id, r.name, r.dept, r.days, hm(r.work), hm(r.excess), hm(r.shortage), netHours(r.shortage, r.excess)];
@@ -46,8 +46,8 @@ export async function exportSummaryPdf(c: Imp) {
       if (h.column.index === 5 && rows[h.row.index].excess) { h.cell.styles.textColor = [15, 122, 67]; h.cell.styles.fontStyle = 'bold'; }
       if (h.column.index === 6 && rows[h.row.index].shortage) { h.cell.styles.textColor = [200, 16, 26]; h.cell.styles.fontStyle = 'bold'; }
       if (h.column.index === 7) {
-        const net = rows[h.row.index].shortage - rows[h.row.index].excess;
-        if (net) { h.cell.styles.textColor = net > 0 ? [200, 16, 26] : [15, 122, 67]; h.cell.styles.fontStyle = 'bold'; }
+        const net = rows[h.row.index].excess - rows[h.row.index].shortage;
+        if (net) { h.cell.styles.textColor = net > 0 ? [15, 122, 67] : [200, 16, 26]; h.cell.styles.fontStyle = 'bold'; }
       }
     },
     didDrawPage: () => {
@@ -56,7 +56,7 @@ export async function exportSummaryPdf(c: Imp) {
       doc.setFontSize(12); doc.text(SITE, W - M, 14, { align: 'right' });
       doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(70);
       doc.text(`Period: ${period}    Employees: ${rows.length}    Total excess: ${hm(tot.excess)}    Total shortage: ${hm(tot.shortage)}    Generated: ${new Date().toLocaleDateString()}    Source: ${c.name}`, M, 25);
-      doc.text('Standards 10:00 (Thursday 5:00); Thursday out at/after 13:00. Net = shortage - excess. No record/no punch adds the standard; Fridays excluded.', M, 30.5);
+      doc.text('Standards 10:00 (Thursday 5:00); Thursday out at/after 13:00. Net = excess - shortage. No record/no punch adds the standard; Fridays excluded.', M, 30.5);
       doc.setDrawColor(255, 0, 0); doc.setLineWidth(0.9); doc.line(M, 33.2, W - M, 33.2);
     },
   });

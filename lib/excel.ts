@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import * as XLSX from 'xlsx-js-style';
 import { Imp, Filters, buildView, dateHeaderLabel, fmt, MON, attendanceStatus } from './attendance';
 
 export function exportExcel(c: Imp, F: Filters) {
@@ -34,6 +34,28 @@ export function exportExcel(c: Imp, F: Filters) {
   ];
 
   const sheet = XLSX.utils.aoa_to_sheet(rows);
+  const statusStyles = {
+    P: { font: { bold: true, color: { rgb: '0F7A43' } } },
+    A: { font: { bold: true, color: { rgb: 'C8101A' } }, fill: { patternType: 'solid', fgColor: { rgb: 'FFEAEA' } } },
+    W: { font: { bold: true, color: { rgb: '59637D' } }, fill: { patternType: 'solid', fgColor: { rgb: 'E8EAF2' } } },
+  };
+  emps.forEach((e, employeeIndex) => {
+    let col = 3;
+    dates.forEach(d => {
+      if (off.has(d)) {
+        const cell = sheet[XLSX.utils.encode_cell({ r: employeeIndex + 4, c: col })];
+        if (cell) cell.s = statusStyles.W;
+        col++;
+        return;
+      }
+
+      const status = attendanceStatus(d, map[e.id + '|' + d]);
+      const cell = sheet[XLSX.utils.encode_cell({ r: employeeIndex + 4, c: col + 3 })];
+      const style = status.code === 'P' ? statusStyles.P : status.code === 'A' ? statusStyles.A : statusStyles.W;
+      if (cell) cell.s = style;
+      col += 5;
+    });
+  });
   let headerCol = 3;
   sheet['!merges'] = dates.map(d => {
     const span = off.has(d) ? 1 : 5;
