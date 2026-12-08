@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { Imp, Filters, buildView, dlabel, fmt, MON, attendanceStatus } from './attendance';
+import { Imp, Filters, buildView, dateHeaderLabel, fmt, MON, attendanceStatus } from './attendance';
 
 export function exportExcel(c: Imp, F: Filters) {
   const { dates, emps, map, off } = buildView(c, F);
@@ -16,7 +16,7 @@ export function exportExcel(c: Imp, F: Filters) {
       'Department',
       ...dates.flatMap(d => {
         const span = off.has(d) ? 1 : 5;
-        return [`DATE ${dlabel(d)}`, ...Array<string>(span - 1).fill('')];
+        return [dateHeaderLabel(d), ...Array<string>(span - 1).fill('')];
       }),
     ],
     ['', '', '', ...dates.flatMap(d => off.has(d) ? ['Weekly Off'] : ['Clock In', 'Clock Out', 'Total Hours', 'Status', 'Reason'])],

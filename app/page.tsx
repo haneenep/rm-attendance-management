@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState, DragEvent, Fragment } from 'react';
 import Papa from 'papaparse';
-import { Imp, Filters, SITE, REQ, MON, clean, fmt, dlabel, processRows, buildView, attendanceStatus } from '@/lib/attendance';
+import { Imp, Filters, SITE, REQ, MON, clean, fmt, dlabel, dateHeaderLabel, processRows, buildView, attendanceStatus } from '@/lib/attendance';
 import { exportPdf } from '@/lib/pdf';
 import { exportExcel } from '@/lib/excel';
 import { SUMMARY_HEAD, summaryData, exportSummaryPdf, exportSummaryExcel } from '@/lib/summary';
@@ -109,7 +109,7 @@ function Report({ cur, f, setF, go }: { cur: Imp | null; f: Filters; setF: (f: F
       <label>Search name or ID<input type="text" value={f.q} placeholder="Search…" onChange={e => setF({ ...f, q: e.target.value })} /></label></div>
       {!emps.length || !dates.length ? <p style={{ color: 'var(--mu)' }}>No data for the selected filters.</p> : <>
         <div className="wrap"><table className="tc"><thead>
-          <tr><th className="emp-id">EMPLOYEE ID</th><th className="emp-name">EMPLOYEE NAME</th><th className="emp-dept">DEPARTMENT</th>{dates.map(d => <th key={d} colSpan={off.has(d) ? 1 : 5}>DATE {dlabel(d)}</th>)}</tr>
+          <tr><th className="emp-id">EMPLOYEE ID</th><th className="emp-name">EMPLOYEE NAME</th><th className="emp-dept">DEPARTMENT</th>{dates.map(d => <th key={d} colSpan={off.has(d) ? 1 : 5}>{dateHeaderLabel(d)}</th>)}</tr>
           <tr><th className="emp-id" /><th className="emp-name" /><th className="emp-dept" />{dates.map(d => off.has(d) ? <th key={d}>Weekly Off</th> : <FragHead key={d} />)}</tr></thead>
           <tbody>{emps.map(e => <tr key={e.id}><td className="emp-id" title={e.dept}>{e.id}</td><td className="emp-name">{e.name}</td><td className="emp-dept">{e.dept}</td>
             {dates.map(d => { const r = map[e.id + '|' + d]; const c = r?.dup ? 'dup' : undefined; const t = r?.dup ? 'Duplicate flagged: ' + (r.dupInfo || []).join('; ') : undefined;
@@ -131,9 +131,13 @@ function Employees({ cur }: { imports: Imp[]; cur: Imp | null }) {
       <div className="row" style={{ margin: 0, gap: 8 }}><button className="btn sec" onClick={() => exportSummaryExcel(cur)}>Export Excel</button><button className="btn" onClick={() => exportSummaryPdf(cur)}>Export Summary PDF</button></div></div>
     <div className="stats"><div><b>{rows.length}</b>Employees</div><div className="ex"><b>{hm(tot.excess)}</b>Total excess hours</div><div className="sh"><b>{hm(tot.shortage)}</b>Total shortage hours</div></div>
     <div style={{ overflow: 'auto' }}><table className="l"><thead><tr>{SUMMARY_HEAD.map(h => <th key={h}>{h}</th>)}</tr></thead>
-      <tbody>{rows.map(r => <tr key={r.id}>{cells(r).map((v, k) => <td key={k} className={k === 5 && r.excess ? 'ex' : k === 6 && r.shortage ? 'sh' : k === 7 && r.incomplete ? 'sh' : k >= 5 ? 'zero' : undefined}>{v}</td>)}</tr>)}</tbody>
+      <tbody>{rows.map(r => <tr key={r.id}>{cells(r).map((v, k) => {
+        const net = r.shortage - r.excess;
+        const cls = k === 5 && r.excess ? 'ex' : k === 6 && r.shortage ? 'sh' : k === 7 && net !== 0 ? (net > 0 ? 'sh' : 'ex') : k >= 5 ? 'zero' : undefined;
+        return <td key={k} className={cls}>{v}</td>;
+      })}</tr>)}</tbody>
       <tfoot><tr>{totalRow.map((v, k) => <td key={k} style={{ fontWeight: 700, background: 'var(--lb)' }}>{v}</td>)}</tr></tfoot></table></div>
-    <p style={{ fontSize: 12, color: 'var(--mu)' }}>Totals cover every date in this time card. Standard day 10:00 (Thursday 5:00). Full credit needs 9:57 (Thursday 4:57). Shortage = minimum minus worked time; excess = worked time above the standard. Weekly-off Fridays are not measured. Days with a missing clock-in or clock-out have no total hours and are listed under Incomplete Punches. Values are H:MM.</p>
+    <p style={{ fontSize: 12, color: 'var(--mu)' }}>Totals cover every date in this time card. Shortage and excess use the full standard: 10:00 (Thursday 5:00). Thursday attendance requires clock-out at or after 13:00. A working day with no employee record or no punches counts as absent; Fridays are not measured. Net Hours = shortage minus excess; a negative value means excess exceeds shortage. Values are H:MM.</p>
   </div>;
 }
 

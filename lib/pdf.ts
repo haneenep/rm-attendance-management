@@ -1,6 +1,4 @@
-import { Imp, Filters, SITE, buildView, dlabel, fmt, MON, attendanceStatus } from './attendance';
-
-const DAY = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+import { Imp, Filters, SITE, buildView, dlabel, dateHeaderLabel, fmt, MON, attendanceStatus } from './attendance';
 
 export async function loadLogo(url: string) {
   try {
@@ -67,7 +65,7 @@ export async function exportPdf(c: Imp, F: Filters) {
     const cs: Record<number, object> = { 0: { cellWidth: EMP_ID, halign: 'left' }, 1: { cellWidth: EMP_NAME, halign: 'left' }, 2: { cellWidth: EMP_DEPT, halign: 'left' } };
     let col = 3;
     pd.forEach(d => (off.has(d) ? [OFF] : widths).forEach(w => { cs[col++] = { cellWidth: w }; }));
-    const dateLabel = (d: string) => `DATE ${dlabel(d)}\n${DAY[new Date(`${d}T00:00:00Z`).getUTCDay()]}`;
+    const dateLabel = (d: string) => dateHeaderLabel(d);
     if (pi > 0) doc.addPage();
     autoTable(doc, {
       startY: TOP, margin: { left: M, right: M, top: TOP, bottom: 16 }, theme: 'grid', tableWidth: EMP_ID + EMP_NAME + EMP_DEPT + pd.reduce((s, d) => s + gw(d), 0), columnStyles: cs,

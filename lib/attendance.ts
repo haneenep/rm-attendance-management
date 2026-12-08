@@ -10,6 +10,8 @@ export const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep
 export const clean = (s?: string) => (s || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 export const fmt = (m: number | null) => (m == null ? '' : String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'));
 export const dlabel = (d: string) => `${+d.slice(8)} ${MON[+d.slice(5, 7) - 1].toUpperCase()}`;
+export const weekdayLabel = (d: string) => ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][new Date(`${d}T00:00:00Z`).getUTCDay()];
+export const dateHeaderLabel = (d: string) => `DATE ${dlabel(d)} (${weekdayLabel(d)})`;
 export const isWeeklyOff = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() === 5;
 export function attendanceStatus(date: string, rec?: Rec) {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
@@ -20,6 +22,7 @@ export function attendanceStatus(date: string, rec?: Rec) {
   if (rec?.out == null) return { code: 'A', reason: 'Missing clock out' };
   if (rec.in > 8 * 60 + 3) return { code: 'A', reason: 'Late punch-in' };
   const minimum = day === 4 ? 4 * 60 + 57 : 9 * 60 + 57;
+  if (day === 4 && rec.out < 13 * 60) return { code: 'A', reason: 'Clock-out before 13:00' };
   if (rec.tot != null && rec.tot < minimum) return { code: 'A', reason: `Below ${day === 4 ? '4:57' : '9:57'} hours` };
   return { code: 'P', reason: '' };
 }
@@ -116,24 +119,39 @@ export function buildView(imp: Imp, f: Filters) {
 }
 
 // ---- Working-hours balance (all values in minutes) ----
-// Sun-Wed and Sat: standard 10:00, full credit from 9:57. Thursday: standard 5:00, full credit from 4:57. Friday is the weekly off and is not measured.
+// Shortage/excess use the full standard; attendance status also has a 3-minute grace and Thursday's 13:00 clock-out rule.
 export const hm = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 export function hourBalance(date: string, tot: number | null) {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
   if (tot == null || day === 5) return null;
-  const std = day === 4 ? 300 : 600, min = std - 3;
-  return { excess: Math.max(0, tot - std), shortage: Math.max(0, min - tot) };
+  const std = day === 4 ? 300 : 600;
+  return { excess: Math.max(0, tot - std), shortage: Math.max(0, std - tot) };
 }
-export type Summary = { days: number; work: number; excess: number; shortage: number; incomplete: number };
+export type Summary = { days: number; work: number; excess: number; shortage: number };
 export function monthlySummary(imp: Imp, m: string, y: string) {
   const out: Record<string, Summary> = {};
-  imp.recs.forEach(r => {
-    if ((m !== 'all' && +r.date.slice(5, 7) !== +m) || (y !== 'all' && r.date.slice(0, 4) !== y)) return;
-    const s = (out[r.id] ??= { days: 0, work: 0, excess: 0, shortage: 0, incomplete: 0 });
-    if (r.tot == null) { if (r.in != null || r.out != null) s.incomplete++; return; }
-    s.days++; s.work += r.tot;
-    const b = hourBalance(r.date, r.tot);
-    if (b) { s.excess += b.excess; s.shortage += b.shortage; }
+  const records: Record<string, Rec> = {};
+  imp.recs.forEach(r => { records[r.id + '|' + r.date] = r; });
+  imp.emps.forEach(e => { out[e.id] = { days: 0, work: 0, excess: 0, shortage: 0 }; });
+  const dates = imp.dates.length ? dateRange(imp.dates[0], imp.dates[imp.dates.length - 1]) : [];
+  dates.forEach(date => {
+    if ((m !== 'all' && +date.slice(5, 7) !== +m) || (y !== 'all' && date.slice(0, 4) !== y)) return;
+    imp.emps.forEach(e => {
+      const s = out[e.id], r = records[e.id + '|' + date];
+      if (!r) {
+        const b = hourBalance(date, 0);
+        if (b) s.shortage += b.shortage;
+        return;
+      }
+      if (r.tot == null) {
+        const b = hourBalance(date, 0);
+        if (b) s.shortage += b.shortage;
+        return;
+      }
+      s.days++; s.work += r.tot;
+      const b = hourBalance(date, r.tot);
+      if (b) { s.excess += b.excess; s.shortage += b.shortage; }
+    });
   });
   return out;
 }
