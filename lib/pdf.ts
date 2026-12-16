@@ -30,7 +30,7 @@ export async function exportPdf(c: Imp, F: Filters) {
 
   const HEADS = ['Clock In', 'Clock Out', 'Total Hours', 'Status', 'Reason'];
   const cellsFor = (e: (typeof emps)[number], d: string) => {
-    const r = map[e.id + '|' + d], st = attendanceStatus(d, r);
+    const r = map[e.id + '|' + d], st = attendanceStatus(d, r, e.dept);
     return [fmt(r?.in ?? null) || '-', fmt(r?.out ?? null) || '-', fmt(r?.tot ?? null) || '-', st.code, st.reason || '-'];
   };
 
@@ -71,7 +71,7 @@ export async function exportPdf(c: Imp, F: Filters) {
       startY: TOP, margin: { left: M, right: M, top: TOP, bottom: 16 }, theme: 'grid', tableWidth: EMP_ID + EMP_NAME + EMP_DEPT + pd.reduce((s, d) => s + gw(d), 0), columnStyles: cs,
       head: [
         [{ content: 'EMPLOYEE ID', rowSpan: 2, styles: { halign: 'left', valign: 'middle' } }, { content: 'EMPLOYEE NAME', rowSpan: 2, styles: { halign: 'left', valign: 'middle' } }, { content: 'DEPARTMENT', rowSpan: 2, styles: { halign: 'left', valign: 'middle' } }, ...pd.map(d => ({ content: dateLabel(d), colSpan: off.has(d) ? 1 : 5 }))],
-        pd.flatMap(d => (off.has(d) ? ['Weekly Off'] : HEADS)),
+        pd.flatMap(d => (off.has(d) ? ['Status'] : HEADS)),
       ],
       body: emps.map(e => [e.id, e.name, dt(e), ...pd.flatMap(d => {
         if (off.has(d)) return ['W'];
@@ -88,6 +88,7 @@ export async function exportPdf(c: Imp, F: Filters) {
         if (h.section === 'body' && h.column.index > 2) {
           const t = String(h.cell.raw);
           if (t === 'A') { h.cell.styles.textColor = [179, 38, 30]; h.cell.styles.fontStyle = 'bold'; }
+          if (t === 'OT') { h.cell.styles.textColor = [154, 103, 0]; h.cell.styles.fillColor = [255, 243, 214]; h.cell.styles.fontStyle = 'bold'; }
           if (t === 'W') h.cell.styles.textColor = [110, 118, 140];
         }
       },
@@ -96,7 +97,7 @@ export async function exportPdf(c: Imp, F: Filters) {
         doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(...navy); doc.text('MONTHLY EMPLOYEE TIME CARD', M + (logo ? lw + 5 : 0), 14);
         doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(70);
         doc.text(`Month: ${months}    Year: ${years}${dept ? '    Department: ' + dept : ''}    Generated: ${new Date().toLocaleDateString()}    Source: ${c.name}`, M, 25);
-        doc.text(`Dates ${dlabel(pd[0])} – ${dlabel(pd[pd.length - 1])} (${pi + 1}/${pages.length} column groups).  "-" = no attendance recorded.  P = Present, A = Absent, W = Weekly off.${hasDup ? '  * = duplicate rows flagged (first record kept).' : ''}`, M, 30.5);
+        doc.text(`Dates ${dlabel(pd[0])} – ${dlabel(pd[pd.length - 1])} (${pi + 1}/${pages.length} column groups).  "-" = no attendance recorded.  P = Present, OT = Overtime (RM-HEAD OFFICE Friday), A = Absent, W = RM-HEAD OFFICE leave.${hasDup ? '  * = duplicate rows flagged (first record kept).' : ''}`, M, 30.5);
         doc.setDrawColor(255, 0, 0); doc.setLineWidth(0.9); doc.line(M, 33.2, W - M, 33.2);
         doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...navy); doc.text(SITE, W - M, 14, { align: 'right' });
       },

@@ -13,11 +13,21 @@ export const dlabel = (d: string) => `${+d.slice(8)} ${MON[+d.slice(5, 7) - 1].t
 export const weekdayLabel = (d: string) => ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][new Date(`${d}T00:00:00Z`).getUTCDay()];
 export const dateHeaderLabel = (d: string) => `DATE ${dlabel(d)} (${weekdayLabel(d)})`;
 export const isWeeklyOff = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() === 5;
-export function attendanceStatus(date: string, rec?: Rec) {
+export function isHeadOfficeDepartment(dept: string) {
+  const normalized = clean(dept).toLowerCase().replace(/[^a-z0-9]+/g, '');
+  return normalized === 'rmheadoffice' || normalized === 'rmheadofficedepartment'
+    || normalized === 'headoffice' || normalized === 'headofficedepartment';
+}
+export function attendanceStatus(date: string, rec?: Rec, dept = '') {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
   const noPunch = rec?.in == null && rec?.out == null;
-  if (noPunch) return day === 5 ? { code: 'W', reason: 'Weekly off' } : { code: 'A', reason: 'No punch' };
-  if (day === 5) return { code: 'P', reason: 'Worked on weekly off' };
+  if (noPunch) {
+    if (day === 5 && isHeadOfficeDepartment(dept)) return { code: 'W', reason: 'Leave' };
+    return { code: 'A', reason: 'No punch' };
+  }
+  if (day === 5) {
+    if (isHeadOfficeDepartment(dept)) return { code: 'OT', reason: 'Overtime' };
+  }
   if (rec?.in == null) return { code: 'A', reason: 'Missing clock in' };
   if (rec?.out == null) return { code: 'A', reason: 'Missing clock out' };
   if (rec.in > 8 * 60 + 3) return { code: 'A', reason: 'Late punch-in' };
@@ -112,18 +122,28 @@ export function buildView(imp: Imp, f: Filters) {
   const q = f.q.toLowerCase();
   const emps = imp.emps.filter(e => (f.d === 'all' || e.dept === f.d) && (!q || e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name));
   const map: Record<string, Rec> = {}; imp.recs.forEach(r => (map[r.id + '|' + r.date] = r));
-  // A weekly-off day is shown as one narrow "W" column only when nobody punched on it; otherwise the real data is shown.
-  const punched = new Set(imp.recs.filter(r => r.in != null || r.out != null || r.tot != null).map(r => r.date));
-  const off = new Set(dates.filter(d => isWeeklyOff(d) && !punched.has(d)));
+  // If every displayed employee is RM-HEAD OFFICE and nobody punches on a
+  // Friday, show a single Status column instead of clock/reason details.
+  const off = new Set<string>();
+  if (emps.length && emps.every(e => isHeadOfficeDepartment(e.dept))) {
+    dates.forEach(d => {
+      if (!isWeeklyOff(d)) return;
+      const anyPunched = emps.some(e => {
+        const r = map[e.id + '|' + d];
+        return r != null && (r.in != null || r.out != null || r.tot != null);
+      });
+      if (!anyPunched) off.add(d);
+    });
+  }
   return { dates, emps, map, off };
 }
 
 // ---- Working-hours balance (all values in minutes) ----
 // Shortage/excess use the full standard; attendance status also has a 3-minute grace and Thursday's 13:00 clock-out rule.
 export const hm = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
-export function hourBalance(date: string, tot: number | null) {
+export function hourBalance(date: string, tot: number | null, dept = '') {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
-  if (tot == null || day === 5) return null;
+  if (tot == null || (day === 5 && isHeadOfficeDepartment(dept))) return null;
   const std = day === 4 ? 300 : 600;
   return { excess: Math.max(0, tot - std), shortage: Math.max(0, std - tot) };
 }
@@ -139,17 +159,17 @@ export function monthlySummary(imp: Imp, m: string, y: string) {
     imp.emps.forEach(e => {
       const s = out[e.id], r = records[e.id + '|' + date];
       if (!r) {
-        const b = hourBalance(date, 0);
+        const b = hourBalance(date, 0, e.dept);
         if (b) s.shortage += b.shortage;
         return;
       }
       if (r.tot == null) {
-        const b = hourBalance(date, 0);
+        const b = hourBalance(date, 0, e.dept);
         if (b) s.shortage += b.shortage;
         return;
       }
       s.days++; s.work += r.tot;
-      const b = hourBalance(date, r.tot);
+      const b = hourBalance(date, r.tot, e.dept);
       if (b) { s.excess += b.excess; s.shortage += b.shortage; }
     });
   });

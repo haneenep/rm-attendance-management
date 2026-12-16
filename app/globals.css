@@ -50,7 +50,7 @@ table.tc{border-collapse:separate;border-spacing:0;font-size:12px;width:max-cont
 .tc .emp-id{left:0;min-width:120px}.tc .emp-name{left:120px;min-width:190px}.tc .emp-dept{left:310px;min-width:170px;box-shadow:6px 0 8px -6px #19308a40}
 .tc thead .emp-id,.tc thead .emp-name,.tc thead .emp-dept{z-index:3}.tc thead tr:nth-child(1) .emp-id,.tc thead tr:nth-child(1) .emp-name,.tc thead tr:nth-child(1) .emp-dept{background:var(--navy)}.tc thead tr:nth-child(2) .emp-id,.tc thead tr:nth-child(2) .emp-name,.tc thead tr:nth-child(2) .emp-dept{background:var(--lb)}
 .tc tbody tr:nth-child(even) td{background:var(--alt)}.tc tbody tr:nth-child(even) .emp-id,.tc tbody tr:nth-child(even) .emp-name,.tc tbody tr:nth-child(even) .emp-dept{background:var(--alt)}
-.tc tbody tr td.st-P{color:var(--ok);font-weight:700}.tc tbody tr td.st-A{color:var(--bad);font-weight:800;background:#ff000014}.tc tbody tr td.st-W{color:var(--mu);font-weight:700;background:#19308a12}
+.tc tbody tr td.st-P{color:var(--ok);font-weight:700}.tc tbody tr td.st-OT{color:#9a6700;font-weight:800;background:#f5a62318}.tc tbody tr td.st-A{color:var(--bad);font-weight:800;background:#ff000014}.tc tbody tr td.st-W{color:var(--mu);font-weight:700;background:#19308a12}
 .tc tbody tr:hover td{background:var(--lb)}
 .tc td.dup{outline:2px solid var(--wn);outline-offset:-2px}
 .tag{display:inline-block;padding:2px 10px;border-radius:10px;font-size:11px;font-weight:700}
