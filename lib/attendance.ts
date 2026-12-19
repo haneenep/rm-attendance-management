@@ -16,6 +16,7 @@ export const isWeeklyOff = (date: string) => new Date(`${date}T00:00:00Z`).getUT
 export function isHeadOfficeDepartment(dept: string) {
   const normalized = clean(dept).toLowerCase().replace(/[^a-z0-9]+/g, '');
   return normalized === 'rmheadoffice' || normalized === 'rmheadofficedepartment'
+    || normalized === 'nismheadoffice' || normalized === 'nismheadofficedepartment'
     || normalized === 'headoffice' || normalized === 'headofficedepartment';
 }
 export function attendanceStatus(date: string, rec?: Rec, dept = '') {
@@ -122,7 +123,7 @@ export function buildView(imp: Imp, f: Filters) {
   const q = f.q.toLowerCase();
   const emps = imp.emps.filter(e => (f.d === 'all' || e.dept === f.d) && (!q || e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name));
   const map: Record<string, Rec> = {}; imp.recs.forEach(r => (map[r.id + '|' + r.date] = r));
-  // If every displayed employee is RM-HEAD OFFICE and nobody punches on a
+  // If every displayed employee is RM/NISM-HEAD OFFICE and nobody punches on a
   // Friday, show a single Status column instead of clock/reason details.
   const off = new Set<string>();
   if (emps.length && emps.every(e => isHeadOfficeDepartment(e.dept))) {

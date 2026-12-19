@@ -137,7 +137,7 @@ function Employees({ cur }: { imports: Imp[]; cur: Imp | null }) {
         return <td key={k} className={cls}>{v}</td>;
       })}</tr>)}</tbody>
       <tfoot><tr>{totalRow.map((v, k) => <td key={k} style={{ fontWeight: 700, background: 'var(--lb)' }}>{v}</td>)}</tr></tfoot></table></div>
-    <p style={{ fontSize: 12, color: 'var(--mu)' }}>Totals cover every date in this time card. Shortage and excess use the full standard: 10:00 (Thursday 5:00). Thursday attendance requires clock-out at or after 13:00. RM-HEAD OFFICE employees have leave on Fridays; Friday overtime is not counted as excess or shortage. Other departments work Fridays normally. Net Hours = excess minus shortage; a negative value means shortage exceeds excess. Values are H:MM.</p>
+    <p style={{ fontSize: 12, color: 'var(--mu)' }}>Totals cover every date in this time card. Shortage and excess use the full standard: 10:00 (Thursday 5:00). Thursday attendance requires clock-out at or after 13:00. RM-HEAD OFFICE and NISM-HEAD OFFICE employees have leave on Fridays; Friday overtime is not counted as excess or shortage. Other departments work Fridays normally. Net Hours = excess minus shortage; a negative value means shortage exceeds excess. Values are H:MM.</p>
   </div>;
 }
 

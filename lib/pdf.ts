@@ -97,7 +97,7 @@ export async function exportPdf(c: Imp, F: Filters) {
         doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(...navy); doc.text('MONTHLY EMPLOYEE TIME CARD', M + (logo ? lw + 5 : 0), 14);
         doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(70);
         doc.text(`Month: ${months}    Year: ${years}${dept ? '    Department: ' + dept : ''}    Generated: ${new Date().toLocaleDateString()}    Source: ${c.name}`, M, 25);
-        doc.text(`Dates ${dlabel(pd[0])} – ${dlabel(pd[pd.length - 1])} (${pi + 1}/${pages.length} column groups).  "-" = no attendance recorded.  P = Present, OT = Overtime (RM-HEAD OFFICE Friday), A = Absent, W = RM-HEAD OFFICE leave.${hasDup ? '  * = duplicate rows flagged (first record kept).' : ''}`, M, 30.5);
+        doc.text(`Dates ${dlabel(pd[0])} – ${dlabel(pd[pd.length - 1])} (${pi + 1}/${pages.length} column groups).  "-" = no attendance recorded.  P = Present, OT = Overtime (RM/NISM-HEAD OFFICE Friday), A = Absent, W = RM/NISM-HEAD OFFICE leave.${hasDup ? '  * = duplicate rows flagged (first record kept).' : ''}`, M, 30.5);
         doc.setDrawColor(255, 0, 0); doc.setLineWidth(0.9); doc.line(M, 33.2, W - M, 33.2);
         doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...navy); doc.text(SITE, W - M, 14, { align: 'right' });
       },

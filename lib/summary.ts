@@ -56,7 +56,7 @@ export async function exportSummaryPdf(c: Imp) {
       doc.setFontSize(12); doc.text(SITE, W - M, 14, { align: 'right' });
       doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(70);
       doc.text(`Period: ${period}    Employees: ${rows.length}    Total excess: ${hm(tot.excess)}    Total shortage: ${hm(tot.shortage)}    Generated: ${new Date().toLocaleDateString()}    Source: ${c.name}`, M, 25);
-      doc.text('Standards 10:00 (Thursday 5:00); Thursday out at/after 13:00. Net = excess - shortage. RM-HEAD OFFICE Fridays are leave, with Friday work marked OT and excluded from excess/shortage; other departments work Fridays normally.', M, 30.5);
+      doc.text('Standards 10:00 (Thursday 5:00); Thursday out at/after 13:00. Net = excess - shortage. RM-HEAD OFFICE and NISM-HEAD OFFICE Fridays are leave, with Friday work marked OT and excluded from excess/shortage; other departments work Fridays normally.', M, 30.5);
       doc.setDrawColor(255, 0, 0); doc.setLineWidth(0.9); doc.line(M, 33.2, W - M, 33.2);
     },
   });
