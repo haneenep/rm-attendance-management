@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState, DragEvent, Fragment } from 'react';
 import Papa from 'papaparse';
-import { Imp, Filters, SITE, REQ, MON, clean, fmt, dlabel, dateHeaderLabel, processRows, buildView, attendanceStatus } from '@/lib/attendance';
+import { Imp, Filters, SITE, REQ, TRANSACTION_REQ, MON, clean, fmt, dlabel, dateHeaderLabel, isWeeklyOff, processRows, processTransactionRows, buildView, attendanceStatus } from '@/lib/attendance';
 import { exportPdf } from '@/lib/pdf';
 import { exportExcel } from '@/lib/excel';
 import { SUMMARY_HEAD, summaryData, exportSummaryPdf, exportSummaryExcel } from '@/lib/summary';
@@ -63,35 +63,99 @@ function Dashboard({ imports, cur, go }: { imports: Imp[]; cur: Imp | null; go: 
 
 function ImportView({ pending, setPending, imports, confirm }: { pending: Imp | null; setPending: (p: Imp | null) => void; imports: Imp[]; confirm: () => void }) {
   const [msg, setMsg] = useState(''); const [hov, setHov] = useState(false);
+  const [draft, setDraft] = useState<Imp | null>(null);
+  const [step, setStep] = useState<'ask' | 'calendar' | null>(null);
+  const [month, setMonth] = useState('');
+  const [selectedLeaves, setSelectedLeaves] = useState<string[]>([]);
+  const finishLeaveSelection = (dates: string[]) => {
+    if (!draft) return;
+    const leaveDates = [...new Set(dates)].sort();
+    setPending({ ...draft, leaveDates, sig: leaveDates.length ? `${draft.sig}|leave:${leaveDates.join(',')}` : draft.sig });
+    setDraft(null); setStep(null);
+  };
   const load = (file?: File) => {
-    if (!file) return; setMsg('');
+    if (!file) return; setMsg(''); setPending(null); setDraft(null); setStep(null); setSelectedLeaves([]);
     if (!/\.csv$/i.test(file.name)) return setMsg('Only CSV files are accepted.');
     Papa.parse<Record<string, string>>(file, { header: true, skipEmptyLines: true, transformHeader: h => clean(h).replace(/^\ufeff/, ''),
       complete: r => {
-        const miss = REQ.filter(c => !(r.meta.fields || []).includes(c));
-        if (miss.length) return setMsg('Missing required column(s): ' + miss.join(', '));
         if (!r.data.length) return setMsg('The file contains no data rows.');
-        setPending(processRows(r.data, file.name));
+        const fields = r.meta.fields || [];
+        const hasColumns = (required: string[]) => required.every(c => fields.some(h => clean(h).toLowerCase() === c.toLowerCase()));
+        let parsed: Imp | null = null;
+        if (hasColumns(REQ)) parsed = processRows(r.data, file.name);
+        else if (hasColumns(TRANSACTION_REQ)) parsed = processTransactionRows(r.data, file.name);
+        else return setMsg(`CSV must contain either these columns: ${REQ.join(', ')}; or transaction columns: ${TRANSACTION_REQ.join(', ')}.`);
+        if (parsed.dates.length) {
+          setDraft(parsed); setMonth(parsed.dates[0].slice(0, 7)); setStep('ask');
+        } else setPending(parsed);
       }, error: e => setMsg('Could not read file: ' + e.message) });
   };
   const drop = (e: DragEvent) => { e.preventDefault(); setHov(false); load(e.dataTransfer.files[0]); };
   const dupFile = pending && imports.find(i => i.sig === pending.sig);
   const s = pending?.stats;
-  return <div className="panel"><h2>Import Attendance CSV</h2>
+  const firstDate = draft?.dates[0] || '';
+  const lastDate = draft?.dates[draft.dates.length - 1] || '';
+  const [calYear, calMonth] = month ? month.split('-').map(Number) : [0, 0];
+  const monthKey = (year: number, monthNumber: number) => new Date(Date.UTC(year, monthNumber - 1, 1)).toISOString().slice(0, 7);
+  const firstDayOffset = calYear && calMonth ? new Date(Date.UTC(calYear, calMonth - 1, 1)).getUTCDay() : 0;
+  const daysInMonth = calYear && calMonth ? new Date(Date.UTC(calYear, calMonth, 0)).getUTCDate() : 0;
+  const calendarDays: (string | null)[] = calYear && calMonth
+    ? [...Array.from({ length: firstDayOffset }, () => null),
+      ...Array.from({ length: daysInMonth }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)]
+    : [];
+  return <><div className="panel"><h2>Import Attendance CSV</h2>
     <div className={'drop' + (hov ? ' hov' : '')} onDragOver={e => { e.preventDefault(); setHov(true); }} onDragLeave={() => setHov(false)} onDrop={drop}>
       <p><b>Drag &amp; drop a CSV file here</b></p><p>or</p>
       <label className="btn" style={{ display: 'inline-block', color: '#fff', cursor: 'pointer' }}>Browse files<input type="file" accept=".csv,text/csv" hidden onChange={e => load(e.target.files?.[0])} /></label>
-      <p style={{ fontSize: 12 }}>Required columns: {REQ.join(', ')}</p></div>
+      <p style={{ fontSize: 12 }}>Supported columns: {REQ.join(', ')} or {TRANSACTION_REQ.join(', ')}. For transaction exports, the earliest and latest Time per employee/date become clock in and clock out.</p></div>
     {msg && <div className="msg bad">{msg}</div>}
     {pending && s && <>
       <h2 style={{ marginTop: 16 }}>Preview — {pending.name}</h2>
       {dupFile && <div className="msg wn tag" style={{ display: 'block' }}>This exact file was already imported ({new Date(dupFile.at).toLocaleString()}). Confirming replaces that import instead of duplicating it.</div>}
       <div className="stats">{([['Employees', pending.emps.length], ['Date range', pending.dates.length ? `${dlabel(pending.dates[0])} → ${dlabel(pending.dates[pending.dates.length - 1])}` : '—'], ['Total rows', s.total], ['Valid (with data)', s.valid], ['Missing Clock In', s.noIn], ['Missing Clock Out', s.noOut], ['Invalid', s.invalid], ['Duplicates', s.dup]] as [string, string | number][]).map(([a, b]) => <div key={a}><b style={{ fontSize: a === 'Date range' ? 13 : 18 }}>{b}</b>{a}</div>)}</div>
+      {pending.leaveDates?.length ? <p><b>Additional leave dates (head office):</b> {pending.leaveDates.map(d => `${dlabel(d)} ${d.slice(0, 4)}`).join(', ')}</p> : null}
       <p style={{ color: 'var(--mu)', fontSize: 12 }}>Rows with no clock data are kept as blank days, never as zero hours.</p>
       {pending.issues.length > 0 && <details open><summary>{pending.issues.length} issue(s) for review</summary><ul style={{ maxHeight: 160, overflow: 'auto', fontSize: 12 }}>{pending.issues.map((x, i) => <li key={i}>{x}</li>)}</ul></details>}
       <details><summary>Detected employees</summary><div style={{ fontSize: 12, columns: 2 }}>{pending.emps.map(e => <div key={e.id}>{e.id} — {e.name} ({e.dept})</div>)}</div></details>
       <div className="row" style={{ marginTop: 12 }}><button className="btn" onClick={confirm}>Confirm import</button><button className="btn sec" onClick={() => setPending(null)}>Cancel</button></div></>}
-  </div>;
+  </div>
+    {draft && step && <div className="wizard-backdrop">
+      {step === 'ask' ? <section className="wizard" role="dialog" aria-modal="true" aria-labelledby="leave-question-title">
+        <h2 id="leave-question-title">Additional leave dates</h2>
+        <p>Are there any leave dates in this report besides Fridays?</p>
+        <p className="wizard-note">Fridays are already treated as leave for head-office departments. Additional dates you select apply to head-office departments only.</p>
+        <div className="row wizard-actions">
+          <button className="btn" onClick={() => setStep('calendar')}>Yes, select dates</button>
+          <button className="btn sec" onClick={() => finishLeaveSelection([])}>No additional leave</button>
+        </div>
+      </section> : <section className="wizard" role="dialog" aria-modal="true" aria-labelledby="leave-calendar-title">
+        <h2 id="leave-calendar-title">Select additional leave dates</h2>
+        <p className="wizard-note">Choose one or more dates from {dlabel(firstDate)} {firstDate.slice(0, 4)} to {dlabel(lastDate)} {lastDate.slice(0, 4)}. Fridays are locked as leave.</p>
+        <div className="calendar-toolbar">
+          <button className="btn sec sm" disabled={month <= firstDate.slice(0, 7)} onClick={() => setMonth(monthKey(calYear, calMonth - 1))}>Previous</button>
+          <strong>{MON[calMonth - 1]} {calYear}</strong>
+          <button className="btn sec sm" disabled={month >= lastDate.slice(0, 7)} onClick={() => setMonth(monthKey(calYear, calMonth + 1))}>Next</button>
+        </div>
+        <div className="leave-calendar" role="group" aria-label={`${MON[calMonth - 1]} ${calYear}`}>
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => <b className="calendar-weekday" key={day}>{day}</b>)}
+          {calendarDays.map((date, i) => {
+            if (!date) return <span className="calendar-empty" key={`empty-${i}`} />;
+            const friday = isWeeklyOff(date), inRange = date >= firstDate && date <= lastDate, selected = selectedLeaves.includes(date);
+            return <button key={date} type="button" className={`calendar-day${selected ? ' selected' : ''}${friday ? ' locked' : ''}`} disabled={!inRange || friday} aria-pressed={selected} title={friday ? 'Friday leave is locked' : inRange ? date : 'Outside the report date range'}
+              onClick={() => setSelectedLeaves(current => selected ? current.filter(d => d !== date) : [...current, date].sort())}>
+              {Number(date.slice(8))}{friday && <small>Leave</small>}
+            </button>;
+          })}
+        </div>
+        <p className="wizard-note">{selectedLeaves.length ? `Selected: ${selectedLeaves.map(d => `${dlabel(d)} ${d.slice(0, 4)}`).join(', ')}` : 'No additional dates selected.'}</p>
+        <div className="row wizard-actions">
+          <button className="btn sec" onClick={() => setStep('ask')}>Back</button>
+          <button className="btn" onClick={() => finishLeaveSelection(selectedLeaves)}>Continue to review</button>
+          <button className="btn sec" onClick={() => { setDraft(null); setStep(null); setSelectedLeaves([]); }}>Cancel import</button>
+        </div>
+      </section>}
+    </div>}
+  </>;
 }
 
 function Report({ cur, f, setF, go }: { cur: Imp | null; f: Filters; setF: (f: Filters) => void; go: (v: View) => void }) {
@@ -114,9 +178,9 @@ function Report({ cur, f, setF, go }: { cur: Imp | null; f: Filters; setF: (f: F
           <tbody>{emps.map(e => <tr key={e.id}><td className="emp-id" title={e.dept}>{e.id}</td><td className="emp-name">{e.name}</td><td className="emp-dept">{e.dept}</td>
             {dates.map(d => { const r = map[e.id + '|' + d]; const c = r?.dup ? 'dup' : undefined; const t = r?.dup ? 'Duplicate flagged: ' + (r.dupInfo || []).join('; ') : undefined;
               if (off.has(d)) return <td key={d} className="st st-W">W</td>;
-              const status = attendanceStatus(d, r, e.dept);
+              const status = attendanceStatus(d, r, e.dept, cur.leaveDates);
               return <Fragment key={d}><TdGroup v={[fmt(r?.in ?? null), fmt(r?.out ?? null), fmt(r?.tot ?? null)]} c={c} t={t} /><td className={'st st-' + status.code}>{status.code}</td><td>{status.reason || '—'}</td></Fragment>; })}</tr>)}</tbody></table></div>
-        <p style={{ fontSize: 12, color: 'var(--mu)' }}>{emps.length} employees × {dates.length} dates. "-" = no attendance recorded (not zero hours). Orange outline = duplicate flagged.</p></>}
+        <p style={{ fontSize: 12, color: 'var(--mu)' }}>{emps.length} employees × {dates.length} dates. "-" = no attendance recorded (not zero hours). OT = overtime; W = Friday leave; L = additional head-office leave. Orange outline = duplicate flagged.</p></>}
     </div></>;
 }
 const FragHead = () => <><th>Clock In</th><th>Clock Out</th><th>Total Hours</th><th>Status</th><th>Reason</th></>;
@@ -137,7 +201,7 @@ function Employees({ cur }: { imports: Imp[]; cur: Imp | null }) {
         return <td key={k} className={cls}>{v}</td>;
       })}</tr>)}</tbody>
       <tfoot><tr>{totalRow.map((v, k) => <td key={k} style={{ fontWeight: 700, background: 'var(--lb)' }}>{v}</td>)}</tr></tfoot></table></div>
-    <p style={{ fontSize: 12, color: 'var(--mu)' }}>Totals cover every date in this time card. Shortage and excess use the full standard: 10:00 (Thursday 5:00). Thursday attendance requires clock-out at or after 13:00. RM-HEAD OFFICE and NISM-HEAD OFFICE employees have leave on Fridays; Friday overtime is not counted as excess or shortage. Other departments work Fridays normally. Net Hours = excess minus shortage; a negative value means shortage exceeds excess. Values are H:MM.</p>
+    <p style={{ fontSize: 12, color: 'var(--mu)' }}>Totals cover every date in this time card. Shortage and excess use the full standard: 10:00 (Thursday 5:00). Thursday attendance requires clock-out at or after 13:00. RM-HEAD OFFICE and NISM-HEAD OFFICE employees have leave on Fridays; Friday overtime is not counted as excess or shortage. Other departments work Fridays normally. Selected additional leave dates also apply to head-office departments only; punches on those dates count as overtime and are excluded from excess/shortage. Net Hours = excess minus shortage; a negative value means shortage exceeds excess. Values are H:MM.</p>
   </div>;
 }
 

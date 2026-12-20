@@ -2,10 +2,11 @@
 export type Emp = { id: string; name: string; dept: string };
 export type Rec = { id: string; date: string; in: number | null; out: number | null; tot: number | null; dup?: boolean; dupInfo?: string[] };
 export type Stats = { total: number; valid: number; noIn: number; noOut: number; invalid: number; dup: number };
-export type Imp = { id: string; name: string; at: string; emps: Emp[]; recs: Rec[]; dates: string[]; stats: Stats; issues: string[]; sig: string };
+export type Imp = { id: string; name: string; at: string; emps: Emp[]; recs: Rec[]; dates: string[]; stats: Stats; issues: string[]; sig: string; leaveDates?: string[] };
 export type Filters = { m: string; y: string; d: string; q: string };
 export const SITE = 'Attendance Management';
 export const REQ = ['Employee ID', 'First Name', 'Department', 'Date', 'Weekday', 'Clock In', 'Clock Out', 'Total Hours'];
+export const TRANSACTION_REQ = ['Employee ID', 'First Name', 'Department', 'Date', 'Time'];
 export const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const clean = (s?: string) => (s || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 export const fmt = (m: number | null) => (m == null ? '' : String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'));
@@ -19,16 +20,18 @@ export function isHeadOfficeDepartment(dept: string) {
     || normalized === 'nismheadoffice' || normalized === 'nismheadofficedepartment'
     || normalized === 'headoffice' || normalized === 'headofficedepartment';
 }
-export function attendanceStatus(date: string, rec?: Rec, dept = '') {
+export function attendanceStatus(date: string, rec?: Rec, dept = '', leaveDates: readonly string[] = []) {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
   const noPunch = rec?.in == null && rec?.out == null;
   if (noPunch) {
     if (day === 5 && isHeadOfficeDepartment(dept)) return { code: 'W', reason: 'Leave' };
+    if (leaveDates.includes(date) && isHeadOfficeDepartment(dept)) return { code: 'L', reason: 'Additional leave' };
     return { code: 'A', reason: 'No punch' };
   }
   if (day === 5) {
     if (isHeadOfficeDepartment(dept)) return { code: 'OT', reason: 'Overtime' };
   }
+  if (leaveDates.includes(date) && isHeadOfficeDepartment(dept)) return { code: 'OT', reason: 'Overtime' };
   if (rec?.in == null) return { code: 'A', reason: 'Missing clock in' };
   if (rec?.out == null) return { code: 'A', reason: 'Missing clock out' };
   if (rec.in > 8 * 60 + 3) return { code: 'A', reason: 'Late punch-in' };
@@ -78,8 +81,8 @@ export function parseTime(s?: string): { v?: number | null; bad?: boolean } {
   if (!m || +m[1] > 47 || +m[2] > 59) return { bad: true };
   return { v: +m[1] * 60 + +m[2] };
 }
-const signature = (rows: Record<string, string>[]) => {
-  let h = 0; const s = rows.map(r => REQ.map(c => clean(r[c])).join('|')).join('\n');
+const signature = (rows: Record<string, string>[], columns = REQ) => {
+  let h = 0; const s = rows.map(r => columns.map(c => clean(r[c])).join('|')).join('\n');
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
   return h + ':' + rows.length;
 };
@@ -115,6 +118,60 @@ export function processRows(rows: Record<string, string>[], name: string): Imp {
   return { id: Date.now() + '', name, at: new Date().toISOString(), emps: Object.values(emps), recs: Object.values(recs), dates, stats: st, issues, sig: signature(rows) };
 }
 
+export function processTransactionRows(rows: Record<string, string>[], name: string): Imp {
+  const keys = Object.keys(rows[0] || {});
+  const keyFor = (column: string) => keys.find(k => clean(k).toLowerCase() === column.toLowerCase());
+  const columns = TRANSACTION_REQ.map(keyFor);
+  if (columns.some(k => !k)) throw new Error('Transaction CSV is missing a required column.');
+  const [idCol, nameCol, deptCol, dateCol, timeCol] = columns as string[];
+  const grouped: Record<string, { id: string; name: string; dept: string; date: string; times: number[] }> = {};
+  const issues: string[] = [];
+  let invalidRows = 0, invalidPunches = 0;
+
+  rows.forEach((row, i) => {
+    const id = clean(row[idCol]), rawDate = clean(row[dateCol]), resolved = resolveDate(rawDate), date = resolved.date;
+    if (!id) {
+      invalidRows++;
+      issues.push(`Line ${i + 2}: missing Employee ID`);
+      return;
+    }
+    if (!date) {
+      invalidRows++;
+      issues.push(`Line ${i + 2} (${id}): invalid date "${rawDate}"`);
+      return;
+    }
+
+    const rawTime = clean(row[timeCol]), parsed = parseTime(rawTime);
+    if (parsed.bad || parsed.v == null) {
+      invalidPunches++;
+      issues.push(`Line ${i + 2} (${id}, ${date}): ${parsed.bad ? `malformed time "${rawTime}"` : 'missing Time'}`);
+      if (!grouped[id + '|' + date]) grouped[id + '|' + date] = { id, name: clean(row[nameCol]), dept: clean(row[deptCol]), date, times: [] };
+      return;
+    }
+
+    const key = id + '|' + date;
+    grouped[key] ??= { id, name: clean(row[nameCol]), dept: clean(row[deptCol]), date, times: [] };
+    grouped[key].times.push(parsed.v);
+  });
+
+  const dailyRows = Object.values(grouped).map(group => {
+    const times = group.times.sort((a, b) => a - b);
+    return {
+      'Employee ID': group.id, 'First Name': group.name, Department: group.dept,
+      Date: group.date, Weekday: '',
+      'Clock In': times.length ? fmt(times[0]) : '',
+      'Clock Out': times.length > 1 ? fmt(times[times.length - 1]) : '',
+      'Total Hours': '',
+    };
+  });
+  const imp = processRows(dailyRows, name);
+  imp.stats.total = rows.length;
+  imp.stats.invalid += invalidRows + invalidPunches;
+  imp.issues.push(...issues);
+  imp.sig = signature(rows, columns as string[]);
+  return imp;
+}
+
 export function buildView(imp: Imp, f: Filters) {
   // Attendance exports can omit days where nobody has a row. Build the full
   // calendar span so the report/export never jumps from one date to another.
@@ -142,9 +199,9 @@ export function buildView(imp: Imp, f: Filters) {
 // ---- Working-hours balance (all values in minutes) ----
 // Shortage/excess use the full standard; attendance status also has a 3-minute grace and Thursday's 13:00 clock-out rule.
 export const hm = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
-export function hourBalance(date: string, tot: number | null, dept = '') {
+export function hourBalance(date: string, tot: number | null, dept = '', leaveDates: readonly string[] = []) {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
-  if (tot == null || (day === 5 && isHeadOfficeDepartment(dept))) return null;
+  if (tot == null || (day === 5 && isHeadOfficeDepartment(dept)) || (leaveDates.includes(date) && isHeadOfficeDepartment(dept))) return null;
   const std = day === 4 ? 300 : 600;
   return { excess: Math.max(0, tot - std), shortage: Math.max(0, std - tot) };
 }
@@ -160,17 +217,17 @@ export function monthlySummary(imp: Imp, m: string, y: string) {
     imp.emps.forEach(e => {
       const s = out[e.id], r = records[e.id + '|' + date];
       if (!r) {
-        const b = hourBalance(date, 0, e.dept);
+        const b = hourBalance(date, 0, e.dept, imp.leaveDates);
         if (b) s.shortage += b.shortage;
         return;
       }
       if (r.tot == null) {
-        const b = hourBalance(date, 0, e.dept);
+        const b = hourBalance(date, 0, e.dept, imp.leaveDates);
         if (b) s.shortage += b.shortage;
         return;
       }
       s.days++; s.work += r.tot;
-      const b = hourBalance(date, r.tot, e.dept);
+      const b = hourBalance(date, r.tot, e.dept, imp.leaveDates);
       if (b) { s.excess += b.excess; s.shortage += b.shortage; }
     });
   });

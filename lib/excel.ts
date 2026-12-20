@@ -9,7 +9,7 @@ export function exportExcel(c: Imp, F: Filters) {
   const years = [...new Set(dates.map(d => d.slice(0, 4)))].join(' / ');
   const rows: (string | number)[][] = [
     ['Monthly Employee Time Card'],
-    [`Source: ${c.name} | Month: ${months} | Year: ${years}${F.d === 'all' ? '' : ` | Department: ${F.d}`}`],
+    [`Source: ${c.name} | Month: ${months} | Year: ${years}${F.d === 'all' ? '' : ` | Department: ${F.d}`}${c.leaveDates?.length ? ` | Extra head-office leave: ${c.leaveDates.join(', ')}` : ''}`],
     [
       'Employee ID',
       'Employee Name',
@@ -27,7 +27,7 @@ export function exportExcel(c: Imp, F: Filters) {
       ...dates.flatMap(d => {
         if (off.has(d)) return ['W'];
         const r = map[e.id + '|' + d];
-        const status = attendanceStatus(d, r, e.dept);
+        const status = attendanceStatus(d, r, e.dept, c.leaveDates);
         return [fmt(r?.in ?? null) || '-', fmt(r?.out ?? null) || '-', fmt(r?.tot ?? null) || '-', status.code, status.reason || '-'];
       }),
     ]),
@@ -39,6 +39,7 @@ export function exportExcel(c: Imp, F: Filters) {
     OT: { font: { bold: true, color: { rgb: '9A6700' } }, fill: { patternType: 'solid', fgColor: { rgb: 'FFF3D6' } } },
     A: { font: { bold: true, color: { rgb: 'C8101A' } }, fill: { patternType: 'solid', fgColor: { rgb: 'FFEAEA' } } },
     W: { font: { bold: true, color: { rgb: '59637D' } }, fill: { patternType: 'solid', fgColor: { rgb: 'E8EAF2' } } },
+    L: { font: { bold: true, color: { rgb: '59637D' } }, fill: { patternType: 'solid', fgColor: { rgb: 'E8EAF2' } } },
   };
   emps.forEach((e, employeeIndex) => {
     let col = 3;
@@ -50,9 +51,9 @@ export function exportExcel(c: Imp, F: Filters) {
         return;
       }
 
-      const status = attendanceStatus(d, map[e.id + '|' + d], e.dept);
+      const status = attendanceStatus(d, map[e.id + '|' + d], e.dept, c.leaveDates);
       const cell = sheet[XLSX.utils.encode_cell({ r: employeeIndex + 4, c: col + 3 })];
-      const style = status.code === 'P' ? statusStyles.P : status.code === 'OT' ? statusStyles.OT : status.code === 'A' ? statusStyles.A : statusStyles.W;
+      const style = status.code === 'P' ? statusStyles.P : status.code === 'OT' ? statusStyles.OT : status.code === 'A' ? statusStyles.A : status.code === 'L' ? statusStyles.L : statusStyles.W;
       if (cell) cell.s = style;
       col += 5;
     });
