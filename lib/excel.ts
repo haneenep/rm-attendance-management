@@ -1,8 +1,8 @@
 import * as XLSX from 'xlsx-js-style';
-import { Imp, Filters, buildView, dateHeaderLabel, fmt, MON, attendanceStatus } from './attendance';
+import { Imp, Filters, buildView, dlabel, weekdayLabel, fmt, MON, effectiveAttendanceStatus, effectiveWorkMinutes } from './attendance';
 
 export function exportExcel(c: Imp, F: Filters) {
-  const { dates, emps, map, off } = buildView(c, F);
+  const { dates, emps, map, overrideMap, off } = buildView(c, F);
   if (!dates.length || !emps.length) return alert('Nothing to export for the current filters.');
 
   const months = [...new Set(dates.map(d => MON[+d.slice(5, 7) - 1]))].join(' / ');
@@ -11,15 +11,16 @@ export function exportExcel(c: Imp, F: Filters) {
     ['Monthly Employee Time Card'],
     [`Source: ${c.name} | Month: ${months} | Year: ${years}${F.d === 'all' ? '' : ` | Department: ${F.d}`}${c.leaveDates?.length ? ` | Extra head-office leave: ${c.leaveDates.join(', ')}` : ''}`],
     [
-      'Employee ID',
-      'Employee Name',
-      'Department',
+      '',
+      '',
+      '',
       ...dates.flatMap(d => {
         const span = off.has(d) ? 1 : 5;
-        return [dateHeaderLabel(d), ...Array<string>(span - 1).fill('')];
+        const label = `DATE ${dlabel(d)}`;
+        return [`${label} (${weekdayLabel(d)})`, ...Array<string>(span - 1).fill(label)];
       }),
     ],
-    ['', '', '', ...dates.flatMap(d => off.has(d) ? ['Status'] : ['Clock In', 'Clock Out', 'Total Hours', 'Status', 'Reason'])],
+    ['Employee ID', 'Employee Name', 'Department', ...dates.flatMap(d => off.has(d) ? ['Status'] : ['Clock In', 'Clock Out', 'Total Hours', 'Status', 'Reason'])],
     ...emps.map(e => [
       e.id,
       e.name,
@@ -27,8 +28,8 @@ export function exportExcel(c: Imp, F: Filters) {
       ...dates.flatMap(d => {
         if (off.has(d)) return ['W'];
         const r = map[e.id + '|' + d];
-        const status = attendanceStatus(d, r, e.dept, c.leaveDates);
-        return [fmt(r?.in ?? null) || '-', fmt(r?.out ?? null) || '-', fmt(r?.tot ?? null) || '-', status.code, status.reason || '-'];
+        const status = effectiveAttendanceStatus(d, r, e.dept, c.leaveDates, overrideMap[e.id + '|' + d]);
+        return [fmt(r?.in ?? null) || '-', fmt(r?.out ?? null) || '-', fmt(effectiveWorkMinutes(d, e.dept, r, overrideMap[e.id + '|' + d])) || '-', status.code, status.reason || '-'];
       }),
     ]),
   ];
@@ -51,25 +52,18 @@ export function exportExcel(c: Imp, F: Filters) {
         return;
       }
 
-      const status = attendanceStatus(d, map[e.id + '|' + d], e.dept, c.leaveDates);
+      const status = effectiveAttendanceStatus(d, map[e.id + '|' + d], e.dept, c.leaveDates, overrideMap[e.id + '|' + d]);
       const cell = sheet[XLSX.utils.encode_cell({ r: employeeIndex + 4, c: col + 3 })];
       const style = status.code === 'P' ? statusStyles.P : status.code === 'OT' ? statusStyles.OT : status.code === 'A' ? statusStyles.A : status.code === 'L' ? statusStyles.L : statusStyles.W;
       if (cell) cell.s = style;
       col += 5;
     });
   });
-  let headerCol = 3;
-  sheet['!merges'] = dates.map(d => {
-    const span = off.has(d) ? 1 : 5;
-    const merge = { s: { r: 2, c: headerCol }, e: { r: 2, c: headerCol + span - 1 } };
-    headerCol += span;
-    return merge;
-  });
   sheet['!cols'] = [
     { wch: 16 }, { wch: 24 }, { wch: 20 },
-    ...dates.flatMap(d => off.has(d) ? [{ wch: 14 }] : [{ wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 9 }, { wch: 20 }]),
+    ...dates.flatMap(d => off.has(d) ? [{ wch: 18 }] : [{ wch: 18 }, { wch: 12 }, { wch: 14 }, { wch: 12 }, { wch: 20 }]),
   ];
-  sheet['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 2, c: 0 }, e: { r: rows.length - 1, c: rows[3].length - 1 } }) };
+  sheet['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 3, c: 0 }, e: { r: rows.length - 1, c: rows[3].length - 1 } }) };
 
   const flagged = emps.flatMap(e => dates.flatMap(d => {
     const r = map[e.id + '|' + d];

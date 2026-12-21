@@ -22,7 +22,7 @@ export function summaryData(c: Imp) {
 export function exportSummaryExcel(c: Imp) {
   const { rows, period, cells, totalRow } = summaryData(c);
   if (!rows.length) return alert('Nothing to export.');
-  const sheet = XLSX.utils.aoa_to_sheet([[`${SITE} — Employees Attendance Summary`], [`Source: ${c.name} | Period: ${period}${c.leaveDates?.length ? ` | Extra head-office leave: ${c.leaveDates.join(', ')}` : ''}`], SUMMARY_HEAD, ...rows.map(cells), totalRow]);
+  const sheet = XLSX.utils.aoa_to_sheet([[`${SITE} — Employees Attendance Summary`], [`Source: ${c.name} | Period: ${period}${c.attendanceOverrides?.length ? ' | Manual present corrections credit 10:00 hours each' : ''}${c.leaveDates?.length ? ` | Extra head-office leave: ${c.leaveDates.join(', ')}` : ''}`], SUMMARY_HEAD, ...rows.map(cells), totalRow]);
   sheet['!cols'] = [{ wch: 16 }, { wch: 28 }, { wch: 22 }, { wch: 13 }, { wch: 20 }, { wch: 19 }, { wch: 21 }, { wch: 30 }];
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, sheet, 'Employees Summary');
   XLSX.writeFile(wb, `Employees_Summary_${c.dates[0]}_${c.dates[c.dates.length - 1]}.xlsx`);
@@ -56,7 +56,7 @@ export async function exportSummaryPdf(c: Imp) {
       doc.setFontSize(12); doc.text(SITE, W - M, 14, { align: 'right' });
       doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(70);
       doc.text(`Period: ${period}    Employees: ${rows.length}    Total excess: ${hm(tot.excess)}    Total shortage: ${hm(tot.shortage)}    Generated: ${new Date().toLocaleDateString()}    Source: ${c.name}`, M, 25);
-      doc.text('Standards 10:00 (Thursday 5:00); Thursday out at/after 13:00. Net = excess - shortage. RM-HEAD OFFICE and NISM-HEAD OFFICE Fridays are leave; other departments work Fridays normally. Additional selected head-office leave dates are also excluded from excess/shortage; punches count as OT.', M, 30.5);
+      doc.text('Standards 10:00 (Thursday 5:00); Thursday out at/after 13:00. Manual present corrections credit 10:00 hours. Net = excess - shortage. RM-HEAD OFFICE and NISM-HEAD OFFICE Fridays are leave; other departments work Fridays normally. Additional selected head-office leave dates are also excluded from excess/shortage; punches count as OT.', M, 30.5);
       doc.setDrawColor(255, 0, 0); doc.setLineWidth(0.9); doc.line(M, 33.2, W - M, 33.2);
     },
   });

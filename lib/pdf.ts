@@ -1,4 +1,4 @@
-import { Imp, Filters, SITE, buildView, dlabel, dateHeaderLabel, fmt, MON, attendanceStatus } from './attendance';
+import { Imp, Filters, SITE, buildView, dlabel, dateHeaderLabel, fmt, MON, effectiveAttendanceStatus, effectiveWorkMinutes } from './attendance';
 
 export async function loadLogo(url: string) {
   try {
@@ -18,7 +18,7 @@ export async function loadLogo(url: string) {
 
 // A3 landscape (420 x 297 mm). Column widths are measured from the real text so nothing is ever cut off ("Clo...", "St...").
 export async function exportPdf(c: Imp, F: Filters) {
-  const { dates, emps, map, off } = buildView(c, F);
+  const { dates, emps, map, overrideMap, off } = buildView(c, F);
   if (!dates.length || !emps.length) return alert('Nothing to export for the current filters.');
   const { jsPDF } = await import('jspdf'); const autoTable = (await import('jspdf-autotable')).default;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3' });
@@ -30,8 +30,8 @@ export async function exportPdf(c: Imp, F: Filters) {
 
   const HEADS = ['Clock In', 'Clock Out', 'Total Hours', 'Status', 'Reason'];
   const cellsFor = (e: (typeof emps)[number], d: string) => {
-    const r = map[e.id + '|' + d], st = attendanceStatus(d, r, e.dept, c.leaveDates);
-    return [fmt(r?.in ?? null) || '-', fmt(r?.out ?? null) || '-', fmt(r?.tot ?? null) || '-', st.code, st.reason || '-'];
+    const r = map[e.id + '|' + d], st = effectiveAttendanceStatus(d, r, e.dept, c.leaveDates, overrideMap[e.id + '|' + d]);
+    return [fmt(r?.in ?? null) || '-', fmt(r?.out ?? null) || '-', fmt(effectiveWorkMinutes(d, e.dept, r, overrideMap[e.id + '|' + d])) || '-', st.code, st.reason || '-'];
   };
 
   // --- measure ---

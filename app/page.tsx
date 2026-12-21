@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState, DragEvent, Fragment } from 'react';
 import Papa from 'papaparse';
-import { Imp, Filters, SITE, REQ, TRANSACTION_REQ, MON, clean, fmt, dlabel, dateHeaderLabel, isWeeklyOff, processRows, processTransactionRows, buildView, attendanceStatus } from '@/lib/attendance';
+import { Imp, Filters, SITE, REQ, TRANSACTION_REQ, MON, clean, fmt, dlabel, dateHeaderLabel, isWeeklyOff, processRows, processTransactionRows, buildView, effectiveAttendanceStatus, effectiveWorkMinutes, canManuallyMarkPresent } from '@/lib/attendance';
 import { exportPdf } from '@/lib/pdf';
 import { exportExcel } from '@/lib/excel';
 import { SUMMARY_HEAD, summaryData, exportSummaryPdf, exportSummaryExcel } from '@/lib/summary';
@@ -22,6 +22,14 @@ export default function Page() {
 
   useEffect(() => { try { const l = JSON.parse(localStorage.getItem(KEY) || '[]'); setImports(l); setCurId(l[0]?.id ?? null); } catch {} setReady(true); }, []);
   const persist = (l: Imp[]) => { setImports(l); try { localStorage.setItem(KEY, JSON.stringify(l)); } catch { alert('Storage unavailable; data kept for this session only.'); } };
+  const updateAttendanceOverride = (importId: string, employeeId: string, date: string, reason?: string) => {
+    const target = imports.find(i => i.id === importId);
+    if (!target) return;
+    const current = target.attendanceOverrides || [];
+    const next = current.filter(o => o.id !== employeeId || o.date !== date);
+    if (reason) next.push({ id: employeeId, date, reason, updatedAt: new Date().toISOString() });
+    persist(imports.map(i => i.id === importId ? { ...i, attendanceOverrides: next } : i));
+  };
   const cur = imports.find(i => i.id === curId) ?? null;
   const open = (id: string) => { setCurId(id); setF(F0); setView('report'); };
   const confirm_ = () => { if (!pending) return; persist([pending, ...imports.filter(i => i.sig !== pending.sig)]); setCurId(pending.id); setPending(null); setF(F0); setView('report'); };
@@ -34,7 +42,7 @@ export default function Page() {
     <main>
       {view === 'dash' && <Dashboard imports={imports} cur={cur} go={setView} />}
       {view === 'import' && <ImportView pending={pending} setPending={setPending} imports={imports} confirm={confirm_} />}
-      {view === 'report' && <Report cur={cur} f={f} setF={setF} go={setView} />}
+      {view === 'report' && <Report cur={cur} f={f} setF={setF} go={setView} updateOverride={(employeeId, date, reason) => { if (cur) updateAttendanceOverride(cur.id, employeeId, date, reason); }} />}
       {view === 'emps' && <Employees imports={imports} cur={cur} />}
       {view === 'hist' && <History imports={imports} open={open} del={del} />}
     </main></>);
@@ -51,7 +59,7 @@ function UploadTable({ list, actions }: { list: Imp[]; actions?: { open: (id: st
 function Dashboard({ imports, cur, go }: { imports: Imp[]; cur: Imp | null; go: (v: View) => void }) {
   const ids = new Set(imports.flatMap(i => i.emps.map(e => e.id)));
   const has = (r: { in: number | null; out: number | null; tot: number | null }) => r.in != null || r.out != null || r.tot != null;
-  const present = cur ? new Set(cur.recs.filter(has).map(r => r.id)).size : 0;
+  const present = cur ? new Set([...cur.recs.filter(has).map(r => r.id), ...(cur.attendanceOverrides || []).map(o => o.id)]).size : 0;
   const missing = cur ? cur.emps.filter(e => cur.recs.some(r => r.id === e.id && (r.in == null) !== (r.out == null))).length : 0;
   const period = cur?.dates.length ? `${dlabel(cur.dates[0])} – ${dlabel(cur.dates[cur.dates.length - 1])} ${cur.dates[cur.dates.length - 1].slice(0, 4)}` : '—';
   const cards: [string, string | number][] = [['Total Employees', ids.size], ['Attendance Records', cur?.recs.length ?? 0], ['Employees Present', present], ['Missing Attendance', missing], ['Selected Period', period]];
@@ -158,10 +166,11 @@ function ImportView({ pending, setPending, imports, confirm }: { pending: Imp | 
   </>;
 }
 
-function Report({ cur, f, setF, go }: { cur: Imp | null; f: Filters; setF: (f: Filters) => void; go: (v: View) => void }) {
+function Report({ cur, f, setF, go, updateOverride }: { cur: Imp | null; f: Filters; setF: (f: Filters) => void; go: (v: View) => void; updateOverride: (employeeId: string, date: string, reason?: string) => void }) {
+  const [editing, setEditing] = useState<{ id: string; date: string; reason: string } | null>(null);
   if (!cur) return <div className="panel">No report yet. <a href="#" onClick={e => { e.preventDefault(); go('import'); }}>Import a CSV</a>.</div>;
   const ms = [...new Set(cur.dates.map(d => +d.slice(5, 7)))], ys = [...new Set(cur.dates.map(d => d.slice(0, 4)))], ds = [...new Set(cur.emps.map(e => e.dept))].sort();
-  const { dates, emps, map, off } = buildView(cur, f);
+  const { dates, emps, map, overrideMap, off } = buildView(cur, f);
   return <>
     <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
       <h2 style={{ margin: 0 }}>Monthly Employee Time Card <span style={{ fontWeight: 400, color: 'var(--mu)', fontSize: 12 }}>· {cur.name}</span></h2>
@@ -176,12 +185,36 @@ function Report({ cur, f, setF, go }: { cur: Imp | null; f: Filters; setF: (f: F
           <tr><th className="emp-id">EMPLOYEE ID</th><th className="emp-name">EMPLOYEE NAME</th><th className="emp-dept">DEPARTMENT</th>{dates.map(d => <th key={d} colSpan={off.has(d) ? 1 : 5}>{dateHeaderLabel(d)}</th>)}</tr>
           <tr><th className="emp-id" /><th className="emp-name" /><th className="emp-dept" />{dates.map(d => off.has(d) ? <th key={d}>Status</th> : <FragHead key={d} />)}</tr></thead>
           <tbody>{emps.map(e => <tr key={e.id}><td className="emp-id" title={e.dept}>{e.id}</td><td className="emp-name">{e.name}</td><td className="emp-dept">{e.dept}</td>
-            {dates.map(d => { const r = map[e.id + '|' + d]; const c = r?.dup ? 'dup' : undefined; const t = r?.dup ? 'Duplicate flagged: ' + (r.dupInfo || []).join('; ') : undefined;
+            {dates.map(d => { const key = e.id + '|' + d, r = map[key], override = overrideMap[key]; const c = r?.dup ? 'dup' : undefined; const t = r?.dup ? 'Duplicate flagged: ' + (r.dupInfo || []).join('; ') : undefined;
               if (off.has(d)) return <td key={d} className="st st-W">W</td>;
-              const status = attendanceStatus(d, r, e.dept, cur.leaveDates);
-              return <Fragment key={d}><TdGroup v={[fmt(r?.in ?? null), fmt(r?.out ?? null), fmt(r?.tot ?? null)]} c={c} t={t} /><td className={'st st-' + status.code}>{status.code}</td><td>{status.reason || '—'}</td></Fragment>; })}</tr>)}</tbody></table></div>
-        <p style={{ fontSize: 12, color: 'var(--mu)' }}>{emps.length} employees × {dates.length} dates. "-" = no attendance recorded (not zero hours). OT = overtime; W = Friday leave; L = additional head-office leave. Orange outline = duplicate flagged.</p></>}
-    </div></>;
+              const status = effectiveAttendanceStatus(d, r, e.dept, cur.leaveDates, override);
+              return <Fragment key={d}><TdGroup v={[fmt(r?.in ?? null), fmt(r?.out ?? null), fmt(effectiveWorkMinutes(d, e.dept, r, override))]} c={c} t={t} /><td className={'st st-' + status.code}>
+                <span>{status.code}</span>{override
+                  ? <button type="button" className="btn sec sm attendance-action" aria-label={`Undo manual present status for ${e.name} on ${d}`} onClick={() => updateOverride(e.id, d)}>Undo</button>
+                  : status.code !== 'P' && status.code !== 'OT' && canManuallyMarkPresent(d, e.dept) && <button type="button" className="btn sec sm attendance-action" aria-label={`Mark ${e.name} present on ${d}`} onClick={() => setEditing({ id: e.id, date: d, reason: 'Overnight stock check' })}>Mark present</button>}
+              </td><td title={override?.reason}>{status.reason || '—'}</td></Fragment>; })}</tr>)}</tbody></table></div>
+        <p style={{ fontSize: 12, color: 'var(--mu)' }}>{emps.length} employees × {dates.length} dates. "-" = no attendance recorded (not zero hours). OT = overtime; W = Friday leave; L = additional head-office leave. Manual present corrections credit 10:00 work hours without adding clock-in/out times. Orange outline = duplicate flagged.</p></>}
+    </div>
+    {editing && <div className="wizard-backdrop">
+      <form className="wizard" role="dialog" aria-modal="true" aria-labelledby="attendance-edit-title" onSubmit={event => {
+        event.preventDefault();
+        const reason = editing.reason.trim();
+        if (!reason) return;
+        updateOverride(editing.id, editing.date, reason);
+        setEditing(null);
+      }}>
+        <h2 id="attendance-edit-title">Mark employee present</h2>
+        <p><b>{cur.emps.find(e => e.id === editing.id)?.name || editing.id}</b> · {dlabel(editing.date)} {editing.date.slice(0, 4)}</p>
+        <p className="wizard-note">Use this for someone who worked overnight and was not recorded by the daytime attendance system.</p>
+        <label>Reason<input type="text" required maxLength={120} value={editing.reason} onChange={event => setEditing({ ...editing, reason: event.target.value })} /></label>
+        <p className="wizard-note">This marks the day Present and credits 10:00 work hours. It will not add clock-in or clock-out times.</p>
+        <div className="row wizard-actions">
+          <button type="button" className="btn sec" onClick={() => setEditing(null)}>Cancel</button>
+          <button type="submit" className="btn" disabled={!editing.reason.trim()}>Confirm present</button>
+        </div>
+      </form>
+    </div>}
+  </>;
 }
 const FragHead = () => <><th>Clock In</th><th>Clock Out</th><th>Total Hours</th><th>Status</th><th>Reason</th></>;
 const TdGroup = ({ v, c, t }: { v: string[]; c?: string; t?: string }) => <>{v.map((x, i) => <td key={i} className={c} title={t}>{x || '-'}</td>)}</>;
@@ -201,7 +234,7 @@ function Employees({ cur }: { imports: Imp[]; cur: Imp | null }) {
         return <td key={k} className={cls}>{v}</td>;
       })}</tr>)}</tbody>
       <tfoot><tr>{totalRow.map((v, k) => <td key={k} style={{ fontWeight: 700, background: 'var(--lb)' }}>{v}</td>)}</tr></tfoot></table></div>
-    <p style={{ fontSize: 12, color: 'var(--mu)' }}>Totals cover every date in this time card. Shortage and excess use the full standard: 10:00 (Thursday 5:00). Thursday attendance requires clock-out at or after 13:00. RM-HEAD OFFICE and NISM-HEAD OFFICE employees have leave on Fridays; Friday overtime is not counted as excess or shortage. Other departments work Fridays normally. Selected additional leave dates also apply to head-office departments only; punches on those dates count as overtime and are excluded from excess/shortage. Net Hours = excess minus shortage; a negative value means shortage exceeds excess. Values are H:MM.</p>
+    <p style={{ fontSize: 12, color: 'var(--mu)' }}>Totals cover every date in this time card. Manual present corrections count as 10:00 work hours; hour balances use that credited time. Shortage and excess use the full standard: 10:00 (Thursday 5:00). Thursday attendance requires clock-out at or after 13:00. RM-HEAD OFFICE and NISM-HEAD OFFICE employees have leave on Fridays; Friday overtime is not counted as excess or shortage. Other departments work Fridays normally. Selected additional leave dates also apply to head-office departments only; punches on those dates count as overtime and are excluded from excess/shortage. Net Hours = excess minus shortage; a negative value means shortage exceeds excess. Values are H:MM.</p>
   </div>;
 }
 

@@ -1,13 +1,15 @@
 // Pure attendance-processing logic (no UI).
 export type Emp = { id: string; name: string; dept: string };
 export type Rec = { id: string; date: string; in: number | null; out: number | null; tot: number | null; dup?: boolean; dupInfo?: string[] };
+export type AttendanceOverride = { id: string; date: string; reason: string; updatedAt: string };
 export type Stats = { total: number; valid: number; noIn: number; noOut: number; invalid: number; dup: number };
-export type Imp = { id: string; name: string; at: string; emps: Emp[]; recs: Rec[]; dates: string[]; stats: Stats; issues: string[]; sig: string; leaveDates?: string[] };
+export type Imp = { id: string; name: string; at: string; emps: Emp[]; recs: Rec[]; dates: string[]; stats: Stats; issues: string[]; sig: string; leaveDates?: string[]; attendanceOverrides?: AttendanceOverride[] };
 export type Filters = { m: string; y: string; d: string; q: string };
 export const SITE = 'Attendance Management';
 export const REQ = ['Employee ID', 'First Name', 'Department', 'Date', 'Weekday', 'Clock In', 'Clock Out', 'Total Hours'];
 export const TRANSACTION_REQ = ['Employee ID', 'First Name', 'Department', 'Date', 'Time'];
 export const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const MANUAL_PRESENT_MINUTES = 10 * 60;
 export const clean = (s?: string) => (s || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 export const fmt = (m: number | null) => (m == null ? '' : String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'));
 export const dlabel = (d: string) => `${+d.slice(8)} ${MON[+d.slice(5, 7) - 1].toUpperCase()}`;
@@ -20,6 +22,7 @@ export function isHeadOfficeDepartment(dept: string) {
     || normalized === 'nismheadoffice' || normalized === 'nismheadofficedepartment'
     || normalized === 'headoffice' || normalized === 'headofficedepartment';
 }
+export const canManuallyMarkPresent = (date: string, dept: string) => !(isWeeklyOff(date) && isHeadOfficeDepartment(dept));
 export function attendanceStatus(date: string, rec?: Rec, dept = '', leaveDates: readonly string[] = []) {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
   const noPunch = rec?.in == null && rec?.out == null;
@@ -39,6 +42,13 @@ export function attendanceStatus(date: string, rec?: Rec, dept = '', leaveDates:
   if (day === 4 && rec.out < 13 * 60) return { code: 'A', reason: 'Clock-out before 13:00' };
   if (rec.tot != null && rec.tot < minimum) return { code: 'A', reason: `Below ${day === 4 ? '4:57' : '9:57'} hours` };
   return { code: 'P', reason: '' };
+}
+export function effectiveAttendanceStatus(date: string, rec: Rec | undefined, dept: string, leaveDates: readonly string[] = [], override?: AttendanceOverride) {
+  if (override && canManuallyMarkPresent(date, dept)) return { code: 'P', reason: `Manual: ${override.reason}` };
+  return attendanceStatus(date, rec, dept, leaveDates);
+}
+export function effectiveWorkMinutes(date: string, dept: string, rec: Rec | undefined, override?: AttendanceOverride) {
+  return override && canManuallyMarkPresent(date, dept) ? MANUAL_PRESENT_MINUTES : rec?.tot ?? null;
 }
 
 export function parseDate(s: string): string | null {
@@ -180,6 +190,8 @@ export function buildView(imp: Imp, f: Filters) {
   const q = f.q.toLowerCase();
   const emps = imp.emps.filter(e => (f.d === 'all' || e.dept === f.d) && (!q || e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name));
   const map: Record<string, Rec> = {}; imp.recs.forEach(r => (map[r.id + '|' + r.date] = r));
+  const overrideMap: Record<string, AttendanceOverride> = {};
+  imp.attendanceOverrides?.forEach(override => { overrideMap[override.id + '|' + override.date] = override; });
   // If every displayed employee is RM/NISM-HEAD OFFICE and nobody punches on a
   // Friday, show a single Status column instead of clock/reason details.
   const off = new Set<string>();
@@ -190,10 +202,11 @@ export function buildView(imp: Imp, f: Filters) {
         const r = map[e.id + '|' + d];
         return r != null && (r.in != null || r.out != null || r.tot != null);
       });
-      if (!anyPunched) off.add(d);
+      const hasOverride = emps.some(e => overrideMap[e.id + '|' + d] != null);
+      if (!anyPunched && !hasOverride) off.add(d);
     });
   }
-  return { dates, emps, map, off };
+  return { dates, emps, map, overrideMap, off };
 }
 
 // ---- Working-hours balance (all values in minutes) ----
@@ -209,13 +222,20 @@ export type Summary = { days: number; work: number; excess: number; shortage: nu
 export function monthlySummary(imp: Imp, m: string, y: string) {
   const out: Record<string, Summary> = {};
   const records: Record<string, Rec> = {};
+  const overrides = new Set((imp.attendanceOverrides || []).map(o => o.id + '|' + o.date));
   imp.recs.forEach(r => { records[r.id + '|' + r.date] = r; });
   imp.emps.forEach(e => { out[e.id] = { days: 0, work: 0, excess: 0, shortage: 0 }; });
   const dates = imp.dates.length ? dateRange(imp.dates[0], imp.dates[imp.dates.length - 1]) : [];
   dates.forEach(date => {
     if ((m !== 'all' && +date.slice(5, 7) !== +m) || (y !== 'all' && date.slice(0, 4) !== y)) return;
     imp.emps.forEach(e => {
-      const s = out[e.id], r = records[e.id + '|' + date];
+      const s = out[e.id], r = records[e.id + '|' + date], manuallyPresent = overrides.has(e.id + '|' + date) && canManuallyMarkPresent(date, e.dept);
+      if (manuallyPresent) {
+        s.days++; s.work += MANUAL_PRESENT_MINUTES;
+        const b = hourBalance(date, MANUAL_PRESENT_MINUTES, e.dept, imp.leaveDates);
+        if (b) { s.excess += b.excess; s.shortage += b.shortage; }
+        return;
+      }
       if (!r) {
         const b = hourBalance(date, 0, e.dept, imp.leaveDates);
         if (b) s.shortage += b.shortage;
